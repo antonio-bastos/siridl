@@ -4,13 +4,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
-  ArrowLeft,
   Camera,
+  ChevronDown,
   Gauge,
   PauseCircle,
   Play,
   Radio,
   Satellite,
+  SlidersHorizontal,
   Square,
   Volume2,
   WifiOff,
@@ -65,11 +66,21 @@ interface TelemetryRefState {
 }
 
 const DEVICE_ID = "s22u-fleet-01";
-const CAPTURE_WIDTH = 1280;
-const CAPTURE_HEIGHT = 720;
-const JPEG_QUALITY = 0.8;
+const MAX_CAPTURE_DIM = 1280;
+const JPEG_QUALITY = 0.85;
 const MIN_SPEED_KMH = 3.0;
 const HIGH_SPEED_KMH = 45.0;
+
+function haversineDistanceMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371000;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
 function selectPrimaryRearCamera(devices: MediaDeviceInfo[]): MediaDeviceInfo | null {
   const videoInputs = devices.filter((d) => d.kind === "videoinput");
@@ -150,6 +161,9 @@ export default function CapturaAoVivoPage() {
   });
 
   const [isAuditing, setIsAuditing] = useState(false);
+  const [ignoreSpeedPause, setIgnoreSpeedPause] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const ignoreSpeedPauseRef = useRef(false);
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [lensLabel, setLensLabel] = useState("1x Principal • 30 FPS");
@@ -166,9 +180,46 @@ export default function CapturaAoVivoPage() {
   const [nearbyPoi, setNearbyPoi] = useState<NearbySensitivePoi | null>(null);
   const [mapMatchedRoad, setMapMatchedRoad] = useState<MapMatchedRoad | null>(null);
   const seenTrackIdsRef = useRef<Set<number>>(new Set());
+  const routeCodeRef = useRef<string | null>(null);
+  const routeStartedAtRef = useRef<string | null>(null);
+  const routePointsRef = useRef<
+    { lat: number; lng: number; ts: string; speed_kmh: number; accuracy_m: number | null }[]
+  >([]);
+  const routeAnomalyCodesRef = useRef<Set<string>>(new Set());
+  const lastRouteSyncAtRef = useRef<number>(0);
+  const [lastSavedRouteCode, setLastSavedRouteCode] = useState<string | null>(null);
+
+  const syncPatrolRoute = useCallback(async (status: "active" | "completed") => {
+    const code = routeCodeRef.current;
+    if (!code) return;
+    lastRouteSyncAtRef.current = Date.now();
+    try {
+      await fetch("/api/routes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          route_code: code,
+          device_id: DEVICE_ID,
+          started_at: routeStartedAtRef.current ?? new Date().toISOString(),
+          ended_at: status === "completed" ? new Date().toISOString() : null,
+          status,
+          anomaly_codes: Array.from(routeAnomalyCodesRef.current),
+          points: routePointsRef.current,
+        }),
+      });
+    } catch {
+      // Non-blocking: route trace sync should never interrupt camera capture
+    }
+  }, []);
 
   const samplingFps =
-    hudSpeedKmh <= MIN_SPEED_KMH ? 0 : hudSpeedKmh >= HIGH_SPEED_KMH ? 10 : 5;
+    !ignoreSpeedPause && hudSpeedKmh <= MIN_SPEED_KMH ? 0 : hudSpeedKmh >= HIGH_SPEED_KMH ? 10 : 5;
+
+  const toggleIgnoreSpeedPause = () => {
+    const next = !ignoreSpeedPauseRef.current;
+    ignoreSpeedPauseRef.current = next;
+    setIgnoreSpeedPause(next);
+  };
 
   const drawOverlayBoxes = useCallback((detections: StreamDetection[]) => {
     const canvas = overlayCanvasRef.current;
@@ -186,11 +237,30 @@ export default function CapturaAoVivoPage() {
     if (!ctx) return;
     ctx.clearRect(0, 0, width, height);
 
+    // Account for <video className="object-cover"> scaling/cropping so boxes align on any screen ratio
+    const vw = video.videoWidth || width;
+    const vh = video.videoHeight || height;
+    const videoRatio = vw / vh;
+    const viewRatio = width / height;
+    let renderW = width;
+    let renderH = height;
+    let offsetX = 0;
+    let offsetY = 0;
+    if (videoRatio > viewRatio) {
+      renderH = height;
+      renderW = height * videoRatio;
+      offsetX = (width - renderW) / 2;
+    } else if (videoRatio < viewRatio) {
+      renderW = width;
+      renderH = width / videoRatio;
+      offsetY = (height - renderH) / 2;
+    }
+
     for (const det of detections) {
-      const x1 = det.bbox.norm_x1 * width;
-      const y1 = det.bbox.norm_y1 * height;
-      const boxW = (det.bbox.norm_x2 - det.bbox.norm_x1) * width;
-      const boxH = (det.bbox.norm_y2 - det.bbox.norm_y1) * height;
+      const x1 = offsetX + det.bbox.norm_x1 * renderW;
+      const y1 = offsetY + det.bbox.norm_y1 * renderH;
+      const boxW = (det.bbox.norm_x2 - det.bbox.norm_x1) * renderW;
+      const boxH = (det.bbox.norm_y2 - det.bbox.norm_y1) * renderH;
 
       const strokeColor =
         det.severity === "Crítica"
@@ -204,10 +274,7 @@ export default function CapturaAoVivoPage() {
       ctx.strokeRect(x1, y1, boxW, boxH);
 
       const trackTag = det.track_id !== undefined ? `Track #${det.track_id}` : det.label;
-      const areaTag =
-        det.estimated_area_cm2 !== undefined
-          ? `~${Math.round(det.estimated_area_cm2)} cm²`
-          : `${det.area_pct.toFixed(1)}%`;
+      const areaTag = `${det.area_pct.toFixed(1)}%`;
       const boostTag = det.proximity_boost ? " • ⚡ <100m" : "";
       const tag = `${trackTag} • ${areaTag} • ${(det.confidence * 100).toFixed(0)}% (${det.severity}${boostTag})`;
       ctx.font = "600 13px system-ui, sans-serif";
@@ -360,6 +427,14 @@ export default function CapturaAoVivoPage() {
   useEffect(() => {
     void startCamera();
     return () => {
+      if (isAuditingRef.current) {
+        void fetch("/api/stream/flush", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ device_id: DEVICE_ID }),
+          keepalive: true,
+        }).catch(() => {});
+      }
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
       }
@@ -392,6 +467,28 @@ export default function CapturaAoVivoPage() {
         setHudSpeedKmh(speedKmh);
         setHudAccuracyM(Math.round(pos.coords.accuracy));
         setHudHasFix(true);
+
+        if (isAuditingRef.current) {
+          const lat = telemetryRef.current.latitude;
+          const lng = telemetryRef.current.longitude;
+          if (lat !== null && lng !== null) {
+            const pts = routePointsRef.current;
+            const last = pts[pts.length - 1];
+            const distM = last ? haversineDistanceMeters(last.lat, last.lng, lat, lng) : Infinity;
+            if (!last || distM >= 5) {
+              pts.push({
+                lat,
+                lng,
+                ts: new Date().toISOString(),
+                speed_kmh: speedKmh,
+                accuracy_m: telemetryRef.current.accuracy,
+              });
+              if (Date.now() - lastRouteSyncAtRef.current > 10000) {
+                void syncPatrolRoute("active");
+              }
+            }
+          }
+        }
       },
       () => {
         setHudHasFix(false);
@@ -437,7 +534,7 @@ export default function CapturaAoVivoPage() {
     if (!isAuditingRef.current) return;
 
     const current = telemetryRef.current;
-    if (current.speedKmh <= MIN_SPEED_KMH) {
+    if (!ignoreSpeedPauseRef.current && current.speedKmh <= MIN_SPEED_KMH) {
       drawOverlayBoxes([]);
       loopTimerRef.current = window.setTimeout(scheduleNextCapture, 250);
       return;
@@ -453,12 +550,18 @@ export default function CapturaAoVivoPage() {
         offscreenCanvasRef.current = document.createElement("canvas");
       }
       const canvas = offscreenCanvasRef.current;
-      canvas.width = CAPTURE_WIDTH;
-      canvas.height = CAPTURE_HEIGHT;
+      const srcW = video.videoWidth || MAX_CAPTURE_DIM;
+      const srcH = video.videoHeight || 720;
+      const longest = Math.max(srcW, srcH);
+      const scale = longest > MAX_CAPTURE_DIM ? MAX_CAPTURE_DIM / longest : 1;
+      const targetW = Math.max(1, Math.round(srcW * scale));
+      const targetH = Math.max(1, Math.round(srcH * scale));
+      canvas.width = targetW;
+      canvas.height = targetH;
       const ctx = canvas.getContext("2d");
 
       if (ctx) {
-        ctx.drawImage(video, 0, 0, CAPTURE_WIDTH, CAPTURE_HEIGHT);
+        ctx.drawImage(video, 0, 0, targetW, targetH);
         canvas.toBlob(
           async (blob) => {
             try {
@@ -495,6 +598,11 @@ export default function CapturaAoVivoPage() {
               const newlyLogged = Array.isArray(result?.newly_logged_tracks)
                 ? result.newly_logged_tracks
                 : [];
+              for (const tr of newlyLogged) {
+                if (typeof tr?.anomaly_id === "string" && tr.anomaly_id) {
+                  routeAnomalyCodesRef.current.add(tr.anomaly_id);
+                }
+              }
               for (const det of detections) {
                 if (typeof det.track_id === "number") {
                   if (!seenTrackIdsRef.current.has(det.track_id)) {
@@ -563,19 +671,53 @@ export default function CapturaAoVivoPage() {
         wakeLockRef.current = null;
       }
       try {
-        await fetch("/api/stream/flush", {
+        const flushRes = await fetch("/api/stream/flush", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ device_id: DEVICE_ID }),
         });
+        if (flushRes.ok) {
+          const flushData = await flushRes.json();
+          const flushed = Array.isArray(flushData?.flushed_tracks) ? flushData.flushed_tracks : [];
+          for (const tr of flushed) {
+            if (typeof tr?.anomaly_id === "string" && tr.anomaly_id) {
+              routeAnomalyCodesRef.current.add(tr.anomaly_id);
+            }
+          }
+        }
       } catch {
         // Ignore flush network failure on audit stop
+      }
+      await syncPatrolRoute("completed");
+      if (routeCodeRef.current) {
+        setLastSavedRouteCode(routeCodeRef.current);
       }
       return;
     }
 
     seenTrackIdsRef.current.clear();
     setSessionDetections(0);
+    setLastSavedRouteCode(null);
+    const nowIso = new Date().toISOString();
+    const stamp = nowIso.replace(/[-:T.]/g, "").slice(0, 14);
+    routeCodeRef.current = `ROTA-${stamp}`;
+    routeStartedAtRef.current = nowIso;
+    routeAnomalyCodesRef.current.clear();
+    routePointsRef.current =
+      telemetryRef.current.hasFix &&
+      telemetryRef.current.latitude !== null &&
+      telemetryRef.current.longitude !== null
+        ? [
+            {
+              lat: telemetryRef.current.latitude,
+              lng: telemetryRef.current.longitude,
+              ts: nowIso,
+              speed_kmh: telemetryRef.current.speedKmh,
+              accuracy_m: telemetryRef.current.accuracy,
+            },
+          ]
+        : [];
+    void syncPatrolRoute("active");
     isAuditingRef.current = true;
     setIsAuditing(true);
     await acquireWakeLock();
@@ -643,6 +785,11 @@ export default function CapturaAoVivoPage() {
                     const count = Array.isArray(payload.detections) ? payload.detections.length : 0;
                     if (count > 0) {
                       setSessionDetections((c) => c + count);
+                      await fetch("/api/stream/flush", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ device_id: "mobile-native-fallback" }),
+                      }).catch(() => {});
                     }
                     setCameraError(
                       payload.status === "quality_rejected"
@@ -667,98 +814,135 @@ export default function CapturaAoVivoPage() {
       )}
 
       {/* TOP HUD BAR */}
-      <header className="relative z-20 flex flex-wrap items-center justify-between gap-2 bg-gradient-to-b from-slate-950/90 via-slate-950/60 to-transparent px-4 pt-4 pb-8 sm:px-6">
-        <div className="flex flex-wrap items-center gap-2">
+      <header className="relative z-20 flex items-start justify-between gap-2 bg-gradient-to-b from-slate-950/90 via-slate-950/55 to-transparent px-3 pt-3 pb-6 sm:px-6 sm:pt-4 sm:pb-8">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
           {/* GPS Lock Pill */}
-          <div
-            className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-semibold shadow-sm backdrop-blur-md ${
-              hudHasFix
-                ? "border-emerald-300 bg-emerald-50/95 text-emerald-800"
-                : "border-amber-300 bg-amber-50/95 text-amber-800"
-            }`}
-          >
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/95 px-2.5 py-1 text-[11px] font-semibold text-foreground shadow-sm backdrop-blur-md sm:px-3 sm:py-1.5 sm:text-xs">
             <Satellite
-              className={`h-4 w-4 ${
-                hudHasFix ? "text-emerald-600" : "text-amber-600"
+              className={`h-3.5 w-3.5 ${
+                hudHasFix ? "text-primary" : "text-amber-500"
               }`}
             />
             <span>
               {hudHasFix && hudAccuracyM !== null
-                ? `GPS ±${hudAccuracyM}m`
-                : "GPS a sincronizar..."}
+                ? `±${hudAccuracyM}m`
+                : "GPS..."}
             </span>
           </div>
 
           {/* Speed Pill */}
-          <div className="inline-flex items-center gap-2 rounded-full border border-slate-200/90 bg-white/95 px-3.5 py-1.5 text-sm font-bold tabular-nums text-slate-900 shadow-sm backdrop-blur-md">
-            <Gauge className="h-4 w-4 text-sky-600" />
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/95 px-2.5 py-1 text-[11px] font-bold tabular-nums text-foreground shadow-sm backdrop-blur-md sm:px-3 sm:py-1.5 sm:text-xs">
+            <Gauge className="h-3.5 w-3.5 text-primary" />
             <span>{Math.round(hudSpeedKmh)} km/h</span>
           </div>
 
           {/* Speed-Adaptive Sampling Badge */}
-          {isAuditing && hudSpeedKmh <= MIN_SPEED_KMH ? (
-            <div className="inline-flex items-center gap-2 rounded-full border border-amber-300 bg-amber-50/95 px-3.5 py-1.5 text-sm font-semibold text-amber-800 shadow-sm backdrop-blur-md">
-              <PauseCircle className="h-4 w-4 text-amber-600" />
-              <span>Em Pausa (&lt; 3 km/h)</span>
+          {isAuditing && !ignoreSpeedPause && hudSpeedKmh <= MIN_SPEED_KMH ? (
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/95 px-2.5 py-1 text-[11px] font-semibold text-foreground shadow-sm backdrop-blur-md sm:px-3 sm:py-1.5 sm:text-xs">
+              <PauseCircle className="h-3.5 w-3.5 text-amber-500" />
+              <span>Pausa (&lt;3 km/h)</span>
             </div>
           ) : (
-            <div
-              className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-semibold shadow-sm backdrop-blur-md ${
-                isAuditing
-                  ? "border-emerald-300 bg-emerald-50/95 text-emerald-800"
-                  : "border-slate-200/90 bg-white/95 text-slate-800"
-              }`}
-            >
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/95 px-2.5 py-1 text-[11px] font-semibold text-foreground shadow-sm backdrop-blur-md sm:px-3 sm:py-1.5 sm:text-xs">
               <Radio
-                className={`h-4 w-4 ${
-                  isAuditing ? "animate-pulse text-emerald-600" : "text-slate-600"
+                className={`h-3.5 w-3.5 text-primary ${
+                  isAuditing ? "animate-pulse" : ""
                 }`}
               />
               <span>
-                {isAuditing ? `${samplingFps} FPS Ativo` : "Pronto (5–10 FPS)"}
+                {isAuditing ? `${samplingFps} FPS` : "Pronto"}
               </span>
             </div>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Lens Indicator */}
-          <div className="inline-flex items-center gap-2 rounded-full border border-slate-200/90 bg-white/95 px-3.5 py-1.5 text-xs font-semibold text-slate-900 shadow-sm backdrop-blur-md sm:text-sm">
-            <Camera className="h-4 w-4 text-emerald-600" />
-            <span>{lensLabel}</span>
-            {wakeLockActive && (
-              <span className="ml-1 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
-                ECRÃ ATIVO
-              </span>
+        {/* Top-Right Compact Options Dropdown */}
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setOptionsOpen((prev) => !prev)}
+            aria-expanded={optionsOpen}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border/80 bg-card/95 px-3 py-1.5 text-xs font-semibold text-foreground shadow-md backdrop-blur-md transition-colors hover:bg-muted"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
+            <span>Opções</span>
+            {(ignoreSpeedPause || nearbyPoi || !isOnline || offlineCount > 0) && (
+              <span className="size-2 rounded-full bg-amber-500" />
             )}
-          </div>
+            <ChevronDown
+              className={`h-3.5 w-3.5 text-muted-foreground transition-transform ${
+                optionsOpen ? "rotate-180" : ""
+              }`}
+            />
+          </button>
 
-          {/* Map-Matched Road Pill */}
-          {mapMatchedRoad && (
-            <div className="inline-flex items-center gap-2 rounded-full border border-slate-200/90 bg-white/95 px-3.5 py-1.5 text-xs font-semibold text-slate-900 shadow-sm backdrop-blur-md sm:text-sm">
-              <span>
-                {mapMatchedRoad.street_name} • {mapMatchedRoad.road_class}
-                {mapMatchedRoad.snapped ? ` (±${mapMatchedRoad.snap_distance_m}m OSM)` : ""}
-              </span>
-            </div>
-          )}
+          {optionsOpen && (
+            <div className="absolute right-0 mt-2 flex w-64 flex-col gap-2 rounded-2xl border border-border/80 bg-card/95 p-3 text-xs text-card-foreground shadow-2xl backdrop-blur-xl">
+              {/* Temporary button to bypass < 3 km/h pause */}
+              <button
+                type="button"
+                onClick={toggleIgnoreSpeedPause}
+                className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left font-semibold transition-colors ${
+                  ignoreSpeedPause
+                    ? "border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-200"
+                    : "border-border/70 bg-background/80 text-foreground hover:bg-muted/60"
+                }`}
+                title="Botão temporário para testar deteção parado ou a baixa velocidade"
+              >
+                <span>Ignorar Pausa (&lt;3 km/h)</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    ignoreSpeedPause
+                      ? "bg-amber-500 text-white"
+                      : "bg-muted text-muted-foreground"
+                  }`}
+                >
+                  {ignoreSpeedPause ? "ATIVO" : "OFF"}
+                </span>
+              </button>
 
-          {/* 100m Sensitive Zone Proximity Indicator */}
-          {nearbyPoi && (
-            <div className="inline-flex items-center gap-2 rounded-full border border-amber-300 bg-amber-50/95 px-3.5 py-1.5 text-xs font-semibold text-amber-900 shadow-sm backdrop-blur-md sm:text-sm">
-              <span>
-                ⚡ Zona Sensível (&lt;100m): {nearbyPoi.label_pt} ({nearbyPoi.distance_m}m)
-              </span>
-            </div>
-          )}
+              {/* Lens & Wake Lock */}
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/80 px-3 py-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <Camera className="h-3.5 w-3.5 shrink-0 text-primary" />
+                  <span className="truncate font-medium text-foreground">{lensLabel}</span>
+                </div>
+                {wakeLockActive && (
+                  <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                    ECRÃ
+                  </span>
+                )}
+              </div>
 
-          {/* Offline IndexedDB Queue Pill */}
-          {(!isOnline || offlineCount > 0) && (
-            <div className="inline-flex items-center gap-2 rounded-full border border-rose-400/60 bg-rose-950/85 px-3.5 py-1.5 text-xs font-semibold text-rose-200 backdrop-blur-md sm:text-sm">
-              <WifiOff className="h-4 w-4" />
-              <span>
-                Offline • {offlineCount} {offlineCount === 1 ? "fotograma" : "fotogramas"} em fila
-              </span>
+              {/* Map-Matched Road */}
+              {mapMatchedRoad && (
+                <div className="rounded-xl border border-border/70 bg-background/80 px-3 py-2 text-foreground">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Via detetada
+                  </div>
+                  <div className="mt-0.5 font-medium">
+                    {mapMatchedRoad.street_name} • {mapMatchedRoad.road_class}
+                    {mapMatchedRoad.snapped ? ` (±${mapMatchedRoad.snap_distance_m}m)` : ""}
+                  </div>
+                </div>
+              )}
+
+              {/* 100m Sensitive Zone Proximity Indicator */}
+              {nearbyPoi && (
+                <div className="rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-2 font-medium text-amber-900 dark:text-amber-200">
+                  ⚡ Zona Sensível (&lt;100m): {nearbyPoi.label_pt} ({nearbyPoi.distance_m}m)
+                </div>
+              )}
+
+              {/* Offline IndexedDB Queue Pill */}
+              {(!isOnline || offlineCount > 0) && (
+                <div className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 font-medium text-rose-800 dark:text-rose-200">
+                  <WifiOff className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    Offline • {offlineCount} {offlineCount === 1 ? "fotograma" : "fotogramas"}
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -766,27 +950,19 @@ export default function CapturaAoVivoPage() {
 
       {/* Center Critical Alert Toast */}
       {lastCriticalAlert && (
-        <div className="pointer-events-none relative z-20 mx-auto flex items-center gap-2 rounded-full border border-red-400 bg-red-600/90 px-5 py-2 text-sm font-bold text-white shadow-lg">
+        <div className="pointer-events-none relative z-20 mx-auto flex items-center gap-2 rounded-full border border-red-400 bg-red-600/90 px-4 py-1.5 text-xs font-bold text-white shadow-lg sm:px-5 sm:py-2 sm:text-sm">
           <Volume2 className="h-4 w-4" />
           <span>{lastCriticalAlert}</span>
         </div>
       )}
 
       {/* BOTTOM HUD BAR */}
-      <footer className="relative z-20 flex flex-wrap items-center justify-between gap-3 bg-gradient-to-t from-slate-950/95 via-slate-950/75 to-transparent px-4 pt-8 pb-5 sm:px-6">
-        <Link
-          href="/entradas"
-          className="inline-flex items-center gap-2 rounded-2xl border border-slate-200/90 bg-white/95 px-4 py-3 text-sm font-semibold text-slate-900 shadow-md backdrop-blur-md transition-colors hover:bg-white"
-        >
-          <ArrowLeft className="h-4 w-4 text-slate-700" />
-          Voltar a Entradas
-        </Link>
-
+      <footer className="relative z-20 flex flex-col-reverse items-stretch justify-between gap-2 bg-gradient-to-t from-slate-950/95 via-slate-950/75 to-transparent px-3 pt-5 pb-4 sm:flex-row sm:items-center sm:gap-3 sm:px-6 sm:pt-8 sm:pb-5">
         <button
           type="button"
           onClick={() => void toggleAudit()}
           disabled={!cameraReady && !isAuditing}
-          className={`inline-flex min-w-[220px] items-center justify-center gap-2.5 rounded-2xl px-7 py-4 text-base font-bold text-white shadow-xl transition-all active:scale-[0.98] disabled:opacity-50 ${
+          className={`inline-flex w-full items-center justify-center gap-2.5 rounded-2xl px-6 py-3.5 text-base font-bold text-white shadow-xl transition-all active:scale-[0.98] disabled:opacity-50 sm:w-auto sm:min-w-[220px] sm:px-7 sm:py-4 ${
             isAuditing
               ? "bg-rose-600 hover:bg-rose-500"
               : "bg-emerald-500 hover:bg-emerald-400"
@@ -805,14 +981,24 @@ export default function CapturaAoVivoPage() {
           )}
         </button>
 
-        <div className="inline-flex items-center gap-2.5 rounded-2xl border border-slate-200/90 bg-white/95 px-4 py-3 text-sm font-semibold text-slate-900 shadow-md backdrop-blur-md">
-          <Activity className="h-4 w-4 text-emerald-600" />
-          <span>
-            Deteções na sessão:{" "}
-            <strong className="font-mono text-base text-emerald-700">
-              {sessionDetections}
-            </strong>
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
+          {lastSavedRouteCode && !isAuditing && (
+            <Link
+              href={`/map?route=${encodeURIComponent(lastSavedRouteCode)}`}
+              className="inline-flex items-center gap-2 rounded-xl border border-emerald-400 bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-md transition-colors hover:bg-emerald-500 sm:rounded-2xl sm:px-4 sm:py-3 sm:text-sm"
+            >
+              <span>Ver Rota no Mapa</span>
+            </Link>
+          )}
+          <div className="inline-flex items-center gap-2 rounded-xl border border-border/80 bg-card/95 px-3.5 py-2 text-xs font-semibold text-foreground shadow-md backdrop-blur-md sm:rounded-2xl sm:px-4 sm:py-3 sm:text-sm">
+            <Activity className="h-4 w-4 text-primary" />
+            <span>
+              Deteções:{" "}
+              <strong className="font-mono text-sm text-primary sm:text-base">
+                {sessionDetections}
+              </strong>
+            </span>
+          </div>
         </div>
       </footer>
     </div>

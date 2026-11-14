@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 export type SegmentOption = {
   value: string;
   label: string;
+  shortLabel?: string;
   activeClassName?: string;
   icon?: React.ReactNode;
   badge?: React.ReactNode;
@@ -38,17 +39,17 @@ export const SegmentedControl: React.FC<{
   }, [index, options.length]);
 
   return (
-    <div id={id} role="group" className={cn("relative flex h-9 w-full items-stretch gap-1 rounded-md border bg-background p-[3px] dark:bg-input/30", className)}>
+    <div id={id} role="group" className={cn("relative flex h-9 w-full items-stretch gap-1 rounded-xl border border-border/80 bg-muted/60 p-1 dark:bg-input/30", className)}>
       <div
         aria-hidden
         className={cn(
-          "pointer-events-none absolute inset-y-[3px] left-[3px] rounded-sm border transition-[transform,width,opacity,background-color,border-color] duration-200 ease-out motion-reduce:transition-none",
-          active ? (active.activeClassName ?? "border-transparent bg-muted shadow-xs") : "opacity-0",
+          "pointer-events-none absolute inset-y-1 left-1 rounded-lg border transition-[transform,width,opacity,background-color,border-color] duration-200 ease-out motion-reduce:transition-none",
+          active ? (active.activeClassName ?? "border-border/80 bg-background shadow-xs dark:bg-card") : "opacity-0",
         )}
         style={
           box
-            ? { width: box.width, transform: `translateX(${box.left - 3}px)` }
-            : { width: `calc((100% - 6px) / ${options.length})`, transform: `translateX(${Math.max(index, 0) * 100}%)` }
+            ? { width: box.width, transform: `translateX(${box.left - 4}px)` }
+            : { width: `calc((100% - 8px) / ${options.length})`, transform: `translateX(${Math.max(index, 0) * 100}%)` }
         }
       />
       {options.map((option, i) => {
@@ -67,16 +68,25 @@ export const SegmentedControl: React.FC<{
               if (!chosen) onChange(option.value);
             }}
             className={cn(
-              "relative z-10 flex flex-1 items-center justify-center gap-1.5 rounded-sm px-2 text-sm font-medium whitespace-nowrap transition-colors duration-200 outline-none",
+              "relative z-10 flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium whitespace-nowrap transition-colors duration-200 outline-none sm:px-2.5 sm:text-sm",
               "focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50",
-              i > 0 && "before:absolute before:inset-y-1.5 before:-left-0.5 before:w-px before:bg-border before:transition-opacity before:duration-200",
+              i > 0 && "before:absolute before:inset-y-1.5 before:-left-0.5 before:w-px before:bg-border/70 before:transition-opacity before:duration-200",
               (chosen || i === index + 1) && "before:opacity-0",
-              !chosen && "hover:bg-accent/70",
-              chosen ? cn(option.activeClassName, "border-0 bg-transparent shadow-none dark:bg-transparent") : "text-muted-foreground hover:text-foreground",
+              !chosen && "hover:text-foreground",
+              chosen ? cn(option.activeClassName, "border-0 bg-transparent text-foreground shadow-none dark:bg-transparent") : "text-muted-foreground hover:text-foreground",
             )}
           >
-            {option.icon}
-            {labelClassName ? <span className={labelClassName}>{option.label}</span> : option.label}
+            <span className={cn("shrink-0", chosen && "text-primary")}>{option.icon}</span>
+            {option.shortLabel ? (
+              <>
+                <span className={cn("truncate sm:hidden", labelClassName)}>{option.shortLabel}</span>
+                <span className={cn("hidden truncate sm:inline", labelClassName)}>{option.label}</span>
+              </>
+            ) : labelClassName ? (
+              <span className={cn("truncate", labelClassName)}>{option.label}</span>
+            ) : (
+              <span className="truncate">{option.label}</span>
+            )}
             {option.badge}
           </button>
         );

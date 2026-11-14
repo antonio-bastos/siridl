@@ -3,6 +3,7 @@
 import React from "react";
 import { ChevronDown, ChevronUp, MapPin } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { LOULE_PARISH_NAMES, normalizeLouleParish } from "@/models/loule-parishes-geojson";
 import type { RoadAnomaly } from "@/models/road-anomalies";
 
 export interface ParishScorecardProps {
@@ -15,7 +16,7 @@ interface ParishStat {
   parish: string;
   count: number;
   medianAreaPct: number;
-  severityLabel: "Baixa" | "Média" | "Crítica";
+  severityLabel: "Baixa" | "Média" | "Crítica" | "Sem dados";
 }
 
 function median(values: number[]): number {
@@ -34,10 +35,19 @@ export const ParishScorecard: React.FC<ParishScorecardProps> = ({
 }) => {
   const [collapsed, setCollapsed] = React.useState(false);
 
+  React.useEffect(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 640) {
+      setCollapsed(true);
+    }
+  }, []);
+
   const stats = React.useMemo<ParishStat[]>(() => {
     const groups = new Map<string, number[]>();
+    for (const parish of LOULE_PARISH_NAMES) {
+      groups.set(parish, []);
+    }
     for (const row of rows) {
-      const parish = row.locality?.trim() || row.city?.trim() || "Loulé";
+      const parish = normalizeLouleParish(row.locality?.trim() || row.city?.trim() || "Loulé");
       const list = groups.get(parish) ?? [];
       list.push(row.area_pct ?? 0);
       groups.set(parish, list);
@@ -47,7 +57,13 @@ export const ParishScorecard: React.FC<ParishScorecardProps> = ({
       .map(([parish, areas]) => {
         const med = median(areas);
         const severityLabel: ParishStat["severityLabel"] =
-          med >= 2.4 ? "Crítica" : med >= 1.35 ? "Média" : "Baixa";
+          areas.length === 0
+            ? "Sem dados"
+            : med >= 2.4
+              ? "Crítica"
+              : med >= 1.35
+                ? "Média"
+                : "Baixa";
         return {
           parish,
           count: areas.length,
@@ -55,11 +71,16 @@ export const ParishScorecard: React.FC<ParishScorecardProps> = ({
           severityLabel,
         };
       })
-      .sort((a, b) => b.count - a.count || b.medianAreaPct - a.medianAreaPct);
+      .sort(
+        (a, b) =>
+          b.count - a.count ||
+          b.medianAreaPct - a.medianAreaPct ||
+          a.parish.localeCompare(b.parish, "pt"),
+      );
   }, [rows]);
 
   return (
-    <div className="pointer-events-auto w-72 rounded-2xl border border-border/80 bg-card/95 shadow-lg backdrop-blur-md">
+    <div className="pointer-events-auto w-full max-w-72 rounded-2xl border border-border/80 bg-card/95 shadow-lg backdrop-blur-md sm:w-72">
       <button
         type="button"
         onClick={() => setCollapsed((prev) => !prev)}
@@ -89,7 +110,9 @@ export const ParishScorecard: React.FC<ParishScorecardProps> = ({
             </p>
           ) : (
             stats.map((st) => {
-              const active = selectedParish === st.parish;
+              const active =
+                selectedParish !== "all" &&
+                normalizeLouleParish(selectedParish) === st.parish;
               return (
                 <button
                   key={st.parish}
@@ -121,7 +144,9 @@ export const ParishScorecard: React.FC<ParishScorecardProps> = ({
                           ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
                           : st.severityLabel === "Média"
                             ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                            : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+                            : st.severityLabel === "Baixa"
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                              : "bg-muted text-muted-foreground",
                       )}
                     >
                       {st.severityLabel}

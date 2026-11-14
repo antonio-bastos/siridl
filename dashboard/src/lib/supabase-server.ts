@@ -208,3 +208,114 @@ export async function softDeleteRoadAnomaly(anomalyCode: string): Promise<boolea
   );
   return Array.isArray(rows) && rows.length > 0;
 }
+
+export interface PatrolRoutePoint {
+  lat: number;
+  lng: number;
+  ts: string;
+  speed_kmh?: number;
+  accuracy_m?: number | null;
+}
+
+export interface DbPatrolRoute {
+  id: number;
+  route_code: string;
+  device_id: string;
+  started_at: string;
+  ended_at: string | null;
+  status: "active" | "completed";
+  distance_m: number;
+  anomalies_count: number;
+  anomaly_codes: string[];
+  points: PatrolRoutePoint[];
+  created_at: string;
+  updated_at: string;
+}
+
+function haversineDistanceM(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export async function listPatrolRoutes(limit = 50): Promise<DbPatrolRoute[]> {
+  return supabaseRest<DbPatrolRoute[]>(
+    `patrol_routes?order=started_at.desc&limit=${limit}`,
+    { method: "GET" },
+  );
+}
+
+export interface UpsertPatrolRouteInput {
+  route_code: string;
+  device_id?: string;
+  started_at?: string;
+  ended_at?: string | null;
+  status?: "active" | "completed";
+  anomaly_codes?: string[];
+  points?: PatrolRoutePoint[];
+}
+
+export async function upsertPatrolRoute(input: UpsertPatrolRouteInput): Promise<DbPatrolRoute> {
+  const cleanPoints = (Array.isArray(input.points) ? input.points : []).filter(
+    (p) =>
+      Number.isFinite(Number(p.lat)) &&
+      Number.isFinite(Number(p.lng)) &&
+      Number(p.lat) >= -90 &&
+      Number(p.lat) <= 90 &&
+      Number(p.lng) >= -180 &&
+      Number(p.lng) <= 180,
+  );
+
+  let distanceM = 0;
+  for (let i = 1; i < cleanPoints.length; i += 1) {
+    distanceM += haversineDistanceM(
+      cleanPoints[i - 1].lat,
+      cleanPoints[i - 1].lng,
+      cleanPoints[i].lat,
+      cleanPoints[i].lng,
+    );
+  }
+
+  const lineCoords: string[] = [];
+  for (const pt of cleanPoints) {
+    const coord = `${Number(pt.lng).toFixed(6)} ${Number(pt.lat).toFixed(6)}`;
+    if (lineCoords[lineCoords.length - 1] !== coord) {
+      lineCoords.push(coord);
+    }
+  }
+  const geom = lineCoords.length >= 2 ? `SRID=4326;LINESTRING(${lineCoords.join(", ")})` : null;
+
+  const uniqueCodes = Array.from(
+    new Set((input.anomaly_codes ?? []).map((c) => String(c).trim()).filter(Boolean)),
+  );
+
+  const payload = {
+    route_code: input.route_code,
+    device_id: input.device_id ?? "s22u-fleet-01",
+    started_at: input.started_at ?? new Date().toISOString(),
+    ended_at: input.ended_at ?? null,
+    status: input.status ?? "active",
+    distance_m: Math.round(distanceM * 10) / 10,
+    anomalies_count: uniqueCodes.length,
+    anomaly_codes: uniqueCodes,
+    points: cleanPoints,
+    geom,
+    updated_at: new Date().toISOString(),
+  };
+
+  const rows = await supabaseRest<DbPatrolRoute[]>("patrol_routes?on_conflict=route_code", {
+    method: "POST",
+    prefer: "resolution=merge-duplicates,return=representation",
+    body: JSON.stringify(payload),
+  });
+
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new Error("Falha ao guardar percurso em Supabase.");
+  }
+  return rows[0];
+}

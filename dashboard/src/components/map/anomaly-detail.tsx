@@ -214,7 +214,7 @@ export const AnomalyDetail: React.FC<AnomalyDetailProps> = ({
                 onError={() => setImgError(true)}
               />
 
-              {showDetections && row.detections.length > 0 && (
+              {showDetections && Array.isArray(row.detections) && row.detections.length > 0 && (
                 <svg
                   className="pointer-events-none absolute inset-0 h-full w-full"
                   viewBox={`0 0 ${row.image_width || 1280} ${row.image_height || 720}`}
@@ -285,7 +285,7 @@ export const AnomalyDetail: React.FC<AnomalyDetailProps> = ({
         </div>
 
         {/* Positioned cleanly below capture & severity badge, never overlapping top-right close button */}
-        {row.detections.length > 0 && row.image_url && !imgError && (
+        {Array.isArray(row.detections) && row.detections.length > 0 && row.image_url && !imgError && (
           <div className="flex items-center justify-between gap-2 rounded-lg border bg-background px-3 py-1.5 elev-1 dark:border-input dark:bg-input/30">
             <span className="text-[11px] text-muted-foreground">
               {row.detections.length} {row.detections.length === 1 ? "caixa detetada" : "caixas detetadas"} ·{" "}
@@ -470,7 +470,7 @@ export const AnomalyDetail: React.FC<AnomalyDetailProps> = ({
       )}
 
       {/* Multi-pass Progression History */}
-      {row.severity_history.length > 0 && (
+      {Array.isArray(row.severity_history) && row.severity_history.length > 0 && (
         <motion.section {...(reduceMotion ? {} : rise(0.18))} className="space-y-2">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
             <TrendingUp className="size-3.5 text-primary" />

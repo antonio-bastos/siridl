@@ -2,7 +2,7 @@
 
 import React from "react";
 import dynamic from "next/dynamic";
-import { Flame, MapPin, SlidersHorizontal } from "lucide-react";
+import { AlertTriangle, Clock, Flame, MapPin, Route, SlidersHorizontal, Smartphone } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/reui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,10 +36,11 @@ import {
   type ThermalCellData,
   type ThermalMetric,
 } from "@/models/thermal-heatmap";
+import { LOULE_PARISH_NAMES, normalizeLouleParish } from "@/models/loule-parishes-geojson";
 import { AnomalyDetail } from "./anomaly-detail";
 import { AnomalyFiltersDialog, type LocationPreset } from "./anomaly-filters-dialog";
 import { AnomalyList } from "./anomaly-list";
-import { AnomalyMap, type RoadMarkerPin } from "./anomaly-map";
+import { AnomalyMap, type MapPatrolRoute, type RoadMarkerPin } from "./anomaly-map";
 import { ParishScorecard } from "./parish-scorecard";
 import {
   InspectorPanel,
@@ -58,7 +59,16 @@ const ThermalHeatmapLayer = dynamic<ThermalHeatmapLayerProps>(
   { ssr: false },
 );
 
-export type WorkspaceMode = "pins" | "heatmap";
+export type WorkspaceMode = "pins" | "heatmap" | "routes";
+
+function getRouteFreshness(startedAt: string): { color: string; label: string } {
+  const ageMs = Date.now() - Date.parse(startedAt);
+  const ageHours = Number.isFinite(ageMs) ? Math.max(0, ageMs) / 3_600_000 : 999;
+  if (ageHours < 1) return { color: "#10b981", label: "Agora (< 1h)" };
+  if (ageHours < 6) return { color: "#0ea5e9", label: "Hoje (< 6h)" };
+  if (ageHours < 24) return { color: "#f59e0b", label: "Últimas 24h" };
+  return { color: "#8b5cf6", label: "Anterior (> 24h)" };
+}
 
 export interface AnomalyMapWorkspaceProps {
   initialAnomalies: RoadAnomaly[];
@@ -91,7 +101,7 @@ const toAnomalyPoint = (row: RoadAnomaly): AnomalyPoint => ({
   locality: row.locality,
   city: row.city,
   street: row.street,
-  severity_history: row.severity_history,
+  severity_history: Array.isArray(row.severity_history) ? row.severity_history : [],
 });
 
 export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
@@ -112,6 +122,21 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
   const [focusGroup, setFocusGroup] = React.useState<AnomalyFilterGroup | null>(null);
   const [freguesiaFilter, setFreguesiaFilter] = React.useState<string>("all");
   const [gestaoFilter, setGestaoFilter] = React.useState<string>("all");
+  const [showParishScorecard, setShowParishScorecard] = React.useState<boolean>(false);
+  const [patrolRoutes, setPatrolRoutes] = React.useState<
+    {
+      route_code: string;
+      device_id?: string;
+      started_at: string;
+      ended_at: string | null;
+      status?: string;
+      distance_m: number;
+      anomalies_count: number;
+      anomaly_codes: string[];
+      points: { lat: number; lng: number }[];
+    }[]
+  >([]);
+  const [selectedRouteCode, setSelectedRouteCode] = React.useState<string>("all");
 
   const [workspaceMode, setWorkspaceMode] = React.useState<WorkspaceMode>("pins");
   const [panelOpen, setPanelOpen] = React.useState(true);
@@ -136,6 +161,33 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
   // Road click diagnostics
   const [roadInspection, setRoadInspection] = React.useState<RoadInspection | null>(null);
   const roadAbortRef = React.useRef<AbortController | null>(null);
+
+  // Fetch recorded /captura patrol routes and read ?route= query param
+  React.useEffect(() => {
+    let active = true;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const qRoute = params.get("route");
+      if (qRoute) {
+        setSelectedRouteCode(qRoute);
+        setWorkspaceMode("routes");
+      }
+    } catch {
+      // ignore
+    }
+    fetch("/api/routes")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !Array.isArray(data?.routes)) return;
+        setPatrolRoutes(data.routes);
+      })
+      .catch(() => {
+        // non-blocking
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Fetch live detections emitted by predict.py / /api/detections
   React.useEffect(() => {
@@ -179,25 +231,43 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
   );
 
   const parishOptions = React.useMemo(() => {
-    const set = new Set<string>([
-      "Quarteira",
-      "Almancil",
-      "São Clemente",
-      "São Sebastião",
-      "Boliqueime",
-      "Alte",
-      "Salir",
-      "Ameixial",
-      "Tôr",
-    ]);
+    const set = new Set<string>(LOULE_PARISH_NAMES);
     for (const row of effectiveAnomalies) {
-      const p = row.locality?.trim() || row.city?.trim();
+      const p = normalizeLouleParish(row.locality?.trim() || row.city?.trim());
       if (p) set.add(p);
     }
-    return Array.from(set);
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "pt"));
   }, [effectiveAnomalies]);
 
-  // Filtered rows inside current geographic selection + parish & jurisdiction filters
+  const mappedRoutes = React.useMemo<MapPatrolRoute[]>(
+    () =>
+      patrolRoutes.map((r) => {
+        const freshness = getRouteFreshness(r.started_at);
+        return {
+          ...r,
+          points: (r.points ?? []).map((p) => [p.lat, p.lng] as [number, number]),
+          color: freshness.color,
+          freshnessLabel: freshness.label,
+        };
+      }),
+    [patrolRoutes],
+  );
+
+  const selectedRoute = React.useMemo(
+    () =>
+      selectedRouteCode === "all"
+        ? null
+        : mappedRoutes.find((r) => r.route_code === selectedRouteCode) ?? null,
+    [mappedRoutes, selectedRouteCode],
+  );
+
+  const visibleMapRoutes = React.useMemo<MapPatrolRoute[]>(() => {
+    if (selectedRoute) return [selectedRoute];
+    if (workspaceMode === "routes") return mappedRoutes;
+    return [];
+  }, [selectedRoute, workspaceMode, mappedRoutes]);
+
+  // Filtered rows inside current geographic selection + parish & jurisdiction & route filters
   const filteredAnomalies = React.useMemo(
     () =>
       effectiveAnomalies.filter((row) => {
@@ -205,9 +275,23 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
         if (!inSelection(pt, selection) || !matchesAnomalyFilters(pt, filters)) {
           return false;
         }
+        if (selectedRoute) {
+          const codes = selectedRoute.anomaly_codes ?? [];
+          const matchedByCode =
+            codes.includes(row.reference) || codes.includes(String(row.id));
+          if (!matchedByCode) {
+            const startMs = Date.parse(selectedRoute.started_at) - 5000;
+            const endMs =
+              (selectedRoute.ended_at ? Date.parse(selectedRoute.ended_at) : Date.now()) + 10000;
+            const rowMs = Date.parse(row.first_seen_at);
+            const inTimeWindow =
+              Number.isFinite(rowMs) && rowMs >= startMs && rowMs <= endMs;
+            if (!inTimeWindow) return false;
+          }
+        }
         if (freguesiaFilter !== "all") {
-          const rowParish = row.locality?.trim() || row.city?.trim() || "Loulé";
-          if (rowParish !== freguesiaFilter) return false;
+          const rowParish = normalizeLouleParish(row.locality?.trim() || row.city?.trim() || "Loulé");
+          if (rowParish !== normalizeLouleParish(freguesiaFilter)) return false;
         }
         if (gestaoFilter !== "all") {
           const rc = (row.road_class || "").toUpperCase();
@@ -221,7 +305,7 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
         }
         return true;
       }),
-    [effectiveAnomalies, selection, filters, freguesiaFilter, gestaoFilter],
+    [effectiveAnomalies, selection, filters, selectedRoute, freguesiaFilter, gestaoFilter],
   );
 
   const assessment = React.useMemo(
@@ -473,9 +557,157 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
       ? `Mapa Térmico · ${assessment.rows.length} anomalias`
       : `${areaDisplayLabel} · ${assessment.rows.length} anomalias`;
 
+  const modeOptions = [
+    {
+      value: "pins",
+      label: "Pinos em Direto",
+      shortLabel: "Pinos",
+      icon: <MapPin className="size-3.5" />,
+    },
+    {
+      value: "heatmap",
+      label: "Mapa Térmico",
+      shortLabel: "Térmico",
+      icon: <Flame className="size-3.5" />,
+    },
+    {
+      value: "routes",
+      label: "Rotas de Captura",
+      shortLabel: "Rotas",
+      icon: <Route className="size-3.5" />,
+    },
+  ] as const;
+
+  const handleModeChange = (mode: string) => {
+    const next = mode as WorkspaceMode;
+    setWorkspaceMode(next);
+    setPanelOpen(true);
+    if (next === "heatmap" && panelTab !== "overview") {
+      setPanelTab("overview");
+    }
+  };
+
+  const renderFilterControls = (mobile: boolean) => (
+    <>
+      <select
+        aria-label="Filtrar por Freguesia"
+        value={freguesiaFilter}
+        onChange={(e) => setFreguesiaFilter(e.target.value)}
+        className={cn(
+          "h-8 shrink-0 rounded-xl border border-border/70 bg-background px-2.5 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30",
+          mobile ? "min-w-[130px]" : "max-w-[165px]",
+        )}
+      >
+        <option value="all">Freguesia: Todas</option>
+        {parishOptions.map((p) => (
+          <option key={p} value={p}>
+            {p}
+          </option>
+        ))}
+      </select>
+
+      <select
+        aria-label="Filtrar por Gestão / Competência"
+        value={gestaoFilter}
+        onChange={(e) => setGestaoFilter(e.target.value)}
+        className={cn(
+          "h-8 shrink-0 rounded-xl border border-border/70 bg-background px-2.5 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30",
+          mobile ? "min-w-[125px]" : "max-w-[160px]",
+        )}
+      >
+        <option value="all">Gestão: Todas</option>
+        <option value="cml">CML — Municipal</option>
+        <option value="ip">Infraestruturas de Portugal</option>
+        <option value="concessao">Concessão</option>
+      </select>
+
+      <select
+        aria-label="Mapear Rota de Captura"
+        value={selectedRouteCode}
+        onChange={(e) => setSelectedRouteCode(e.target.value)}
+        className={cn(
+          "h-8 shrink-0 rounded-xl border border-border/70 bg-background px-2.5 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30",
+          mobile ? "min-w-[135px]" : "max-w-[175px]",
+        )}
+      >
+        <option value="all">
+          {patrolRoutes.length > 0 ? `Rota: Todas (${patrolRoutes.length})` : "Rota: Sem registos"}
+        </option>
+        {patrolRoutes.map((r) => {
+          const dt = new Date(r.started_at).toLocaleString("pt-PT", {
+            day: "2-digit",
+            month: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+          });
+          const km = (r.distance_m / 1000).toFixed(2);
+          return (
+            <option key={r.route_code} value={r.route_code}>
+              {dt} · {km} km ({r.anomalies_count})
+            </option>
+          );
+        })}
+      </select>
+
+      <Button
+        type="button"
+        variant={showParishScorecard ? "secondary" : "ghost"}
+        size="sm"
+        onClick={() => setShowParishScorecard((prev) => !prev)}
+        className="h-8 shrink-0 gap-1.5 rounded-xl px-2.5 text-xs font-medium whitespace-nowrap"
+        title="Mostrar ou ocultar o Índice por Freguesia"
+      >
+        <MapPin className="size-3.5" />
+        <span>{mobile ? "Índice" : "Índice por Freguesia"}</span>
+      </Button>
+
+      <Button
+        type="button"
+        variant={filterCount > 0 ? "default" : "ghost"}
+        size="sm"
+        onClick={() => handleOpenFilters()}
+        className={cn(
+          "h-8 shrink-0 gap-1.5 rounded-xl px-3 text-xs font-medium whitespace-nowrap",
+          filterCount === 0 && "text-foreground hover:bg-muted",
+        )}
+      >
+        <SlidersHorizontal className="size-3.5" />
+        <span>Filtros</span>
+        {filterCount > 0 && (
+          <Badge variant="secondary" size="xs" className="ml-0.5 font-mono tabular-nums">
+            {filterCount}
+          </Badge>
+        )}
+      </Button>
+    </>
+  );
+
   return (
-    <div className="relative h-full w-full overflow-hidden bg-background">
-      {/* Full-bleed Geospatial Map */}
+    <div className="relative flex h-full w-full flex-col overflow-hidden bg-background">
+      {/* Docked Workspace Control Topbar (stops at the right sidebar boundary on desktop) */}
+      <header
+        style={{ "--panel-cover": panelOpen ? `${panelWidth}px` : "0px" } as React.CSSProperties}
+        className="z-10 flex shrink-0 flex-col gap-2 border-b border-border/80 bg-card/95 px-3 py-2 backdrop-blur-md sm:px-4 md:mr-[var(--panel-cover)]"
+      >
+        {/* Top Row: Full-width mode slider */}
+        <SegmentedControl
+          value={workspaceMode}
+          className="w-full"
+          onChange={handleModeChange}
+          options={modeOptions}
+        />
+
+        {/* Second Row: Filters & toggles underneath */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 md:hidden">
+          {renderFilterControls(true)}
+        </div>
+        <div className="hidden flex-wrap items-center gap-2 md:flex">
+          {renderFilterControls(false)}
+        </div>
+      </header>
+
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        {/* Full-bleed Geospatial Map */}
       <AnomalyMap
         center={centerPoint}
         zoom={12}
@@ -487,12 +719,20 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
         onHover={setHoveredId}
         onSelectPoint={(lat, lng) => handleRoadClick(lat, lng)}
         onOpenAnomaly={openAnomaly}
-        showPins={workspaceMode === "pins"}
+        showPins={workspaceMode === "pins" || workspaceMode === "routes"}
         fitRevision={fitRevision}
         roadPin={roadMarkerPin}
         onRoadClick={handleRoadClick}
         heatmapSummary={thermalSummary}
         selectedParish={freguesiaFilter}
+        routes={visibleMapRoutes}
+        selectedRouteCode={selectedRouteCode}
+        onSelectRoute={(code) => {
+          setWorkspaceMode("routes");
+          setSelectedRouteCode(code);
+          setPickedAnomalyId(null);
+          setPanelOpen(true);
+        }}
       >
         {workspaceMode === "heatmap" && (
           <ThermalHeatmapLayer
@@ -513,89 +753,30 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
         )}
       </AnomalyMap>
 
-      {/* Top-Left Floating Toolbar + Parish PCI Scorecard */}
-      <div className="pointer-events-none absolute top-4 left-4 right-4 z-10 flex flex-col items-start gap-2.5 sm:right-auto">
-        <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-2xl border border-border/80 bg-card/95 p-1.5 shadow-lg backdrop-blur-md">
-          <SegmentedControl
-            value={workspaceMode}
-            onChange={(mode) => {
-              const next = mode as WorkspaceMode;
-              setWorkspaceMode(next);
-              setPanelOpen(true);
-              if (next === "heatmap" && panelTab !== "overview") {
-                setPanelTab("overview");
-              }
-            }}
-            options={[
-              {
-                value: "pins",
-                label: "Pinos em Direto",
-                icon: <MapPin className="size-3.5" />,
-              },
-              {
-                value: "heatmap",
-                label: "Mapa Térmico",
-                icon: <Flame className="size-3.5" />,
-              },
-            ]}
+      {/* Top-Left Floating Route Freshness Legend + Parish PCI Scorecard */}
+      <div className="pointer-events-none absolute top-3 left-3 right-3 z-10 flex flex-col items-start gap-2 sm:top-4 sm:left-4 sm:right-auto sm:gap-2.5">
+
+        {workspaceMode === "routes" && (
+          <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-xl border border-border/80 bg-card/95 px-3 py-1.5 text-[11px] shadow-md backdrop-blur-md">
+            <span className="font-semibold text-foreground">Frescura das rotas:</span>
+            <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full bg-emerald-500" /> &lt;1h</span>
+            <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full bg-sky-500" /> &lt;6h</span>
+            <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full bg-amber-500" /> &lt;24h</span>
+            <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full bg-violet-500" /> &gt;24h</span>
+          </div>
+        )}
+
+        {showParishScorecard && (
+          <ParishScorecard
+            rows={assessment.rows}
+            selectedParish={freguesiaFilter}
+            onSelectParish={setFreguesiaFilter}
           />
-
-          <div className="h-5 w-px bg-border/80" />
-
-          <select
-            aria-label="Filtrar por Freguesia"
-            value={freguesiaFilter}
-            onChange={(e) => setFreguesiaFilter(e.target.value)}
-            className="h-8 rounded-xl border border-border/70 bg-background px-2.5 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-          >
-            <option value="all">Freguesia: Todas</option>
-            {parishOptions.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Filtrar por Gestão / Competência"
-            value={gestaoFilter}
-            onChange={(e) => setGestaoFilter(e.target.value)}
-            className="h-8 rounded-xl border border-border/70 bg-background px-2.5 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-          >
-            <option value="all">Gestão: Todas</option>
-            <option value="cml">CML — Municipal</option>
-            <option value="ip">Infraestruturas de Portugal</option>
-            <option value="concessao">Concessão</option>
-          </select>
-
-          <Button
-            type="button"
-            variant={filterCount > 0 ? "default" : "ghost"}
-            size="sm"
-            onClick={() => handleOpenFilters()}
-            className={cn(
-              "h-8 gap-1.5 rounded-xl px-3 text-xs font-medium",
-              filterCount === 0 && "text-foreground hover:bg-muted",
-            )}
-          >
-            <SlidersHorizontal className="size-3.5" />
-            <span>Filtros</span>
-            {filterCount > 0 && (
-              <Badge variant="secondary" size="xs" className="ml-0.5 font-mono tabular-nums">
-                {filterCount}
-              </Badge>
-            )}
-          </Button>
-        </div>
-
-        <ParishScorecard
-          rows={assessment.rows}
-          selectedParish={freguesiaFilter}
-          onSelectParish={setFreguesiaFilter}
-        />
+        )}
+      </div>
       </div>
 
-      {/* Uniform Right-Side Inspector Panel (shared look/geometry across Pinos & Mapa Térmico) */}
+      {/* Uniform Right-Side Inspector Panel (occupies the full right side on desktop) */}
       <InspectorPanel
         open={panelOpen}
         onOpenChange={setPanelOpen}
@@ -605,7 +786,14 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
         summary={panelSummary}
         width={panelWidth}
         onWidth={setPanelWidth}
-        overviewLabel={workspaceMode === "heatmap" ? "Mapa Térmico" : "Resumo"}
+        pillTop={68}
+        overviewLabel={
+          workspaceMode === "heatmap"
+            ? "Mapa Térmico"
+            : workspaceMode === "routes"
+              ? "Rotas"
+              : "Resumo"
+        }
         pick={
           pickedRow
             ? {
@@ -623,7 +811,124 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
                   />
                 ),
               }
-            : null
+            : selectedRoute
+              ? {
+                  title: `Rota ${selectedRoute.route_code}`,
+                  onClose: () => setSelectedRouteCode("all"),
+                  body: (
+                    <div className="space-y-4 p-4 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/30 p-3">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="size-3 rounded-full"
+                            style={{ backgroundColor: selectedRoute.color }}
+                          />
+                          <span className="font-semibold text-foreground">
+                            {selectedRoute.freshnessLabel}
+                          </span>
+                        </div>
+                        <Badge variant="outline">
+                          {selectedRoute.status === "completed" ? "Concluída" : "Em curso"}
+                        </Badge>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div className="rounded-xl border bg-card p-3">
+                          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                            <Smartphone className="size-3.5" />
+                            Dispositivo
+                          </div>
+                          <div className="mt-1 font-mono font-semibold text-foreground">
+                            {selectedRoute.device_id || "s22u-fleet-01"}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border bg-card p-3">
+                          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                            <Route className="size-3.5" />
+                            Distância / Pontos
+                          </div>
+                          <div className="mt-1 font-semibold text-foreground">
+                            {(selectedRoute.distance_m / 1000).toFixed(2)} km · {selectedRoute.points.length} pts
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl border bg-card p-3 space-y-1.5">
+                        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                          <Clock className="size-3.5" />
+                          Registo da Captura
+                        </div>
+                        <div className="text-foreground">
+                          <span className="text-muted-foreground">Início:</span>{" "}
+                          {new Date(selectedRoute.started_at).toLocaleString("pt-PT")}
+                        </div>
+                        {selectedRoute.ended_at && (
+                          <div className="text-foreground">
+                            <span className="text-muted-foreground">Fim:</span>{" "}
+                            {new Date(selectedRoute.ended_at).toLocaleString("pt-PT")}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="flex items-center gap-1.5 font-semibold text-foreground">
+                            <AlertTriangle className="size-3.5 text-amber-500" />
+                            Anomalias Encontradas ({filteredAnomalies.length})
+                          </span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setSelectedRouteCode("all")}
+                            className="h-7 px-2 text-[11px]"
+                          >
+                            Ver Todas as Rotas
+                          </Button>
+                        </div>
+
+                        {filteredAnomalies.length === 0 ? (
+                          <p className="rounded-xl border border-dashed p-3 text-muted-foreground">
+                            Nenhuma anomalia registada neste percurso.
+                            {(selectedRoute.anomaly_codes?.length ?? 0) > 0 && (
+                              <span className="mt-1 block font-mono text-[11px]">
+                                Refs: {selectedRoute.anomaly_codes.join(", ")}
+                              </span>
+                            )}
+                          </p>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {filteredAnomalies.map((row) => (
+                              <button
+                                key={row.id}
+                                type="button"
+                                onClick={() => openAnomaly(row.id)}
+                                className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2 text-left transition-colors hover:bg-muted/60"
+                              >
+                                <div className="min-w-0">
+                                  <div className="truncate font-semibold text-foreground">
+                                    #{row.reference} · {row.street}
+                                  </div>
+                                  <div className="text-[11px] text-muted-foreground">
+                                    {row.locality || "Loulé"}
+                                  </div>
+                                </div>
+                                <Badge variant="outline" className="shrink-0 text-[10px]">
+                                  {(row.area_pct ?? 0) >= 2.4
+                                    ? "Crítica"
+                                    : (row.area_pct ?? 0) >= 1.35
+                                      ? "Média"
+                                      : "Baixa"}
+                                </Badge>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ),
+                }
+              : null
         }
         overview={
           workspaceMode === "heatmap" ? (
@@ -677,7 +982,7 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
             onOpen={openAnomaly}
             onSelect={(id) => openAnomaly(id)}
             onInclude={(id) => toggleExcluded(id)}
-            onIncludeAll={() => setAllExcluded(false)}
+            onIncludeAll={(included) => setAllExcluded(!included)}
             onToggleExcluded={toggleExcluded}
             onSetAllExcluded={setAllExcluded}
             filtersSummary={filtersSummaryText}

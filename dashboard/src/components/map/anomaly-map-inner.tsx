@@ -8,6 +8,7 @@ import {
   MapContainer,
   Marker,
   Polygon,
+  Polyline,
   Popup,
   Rectangle,
   TileLayer,
@@ -50,6 +51,20 @@ export interface RoadMarkerPin {
   count: number;
 }
 
+export interface MapPatrolRoute {
+  route_code: string;
+  device_id?: string;
+  started_at: string;
+  ended_at?: string | null;
+  status?: string;
+  distance_m: number;
+  anomalies_count: number;
+  anomaly_codes: string[];
+  points: [number, number][];
+  color: string;
+  freshnessLabel: string;
+}
+
 export interface AnomalyMapProps {
   center: [number, number];
   zoom?: number;
@@ -71,6 +86,9 @@ export interface AnomalyMapProps {
   onRoadClick?: (lat: number, lng: number) => void;
   heatmapSummary?: ThermalHeatmapSummary;
   selectedParish?: string;
+  routes?: MapPatrolRoute[];
+  selectedRouteCode?: string | null;
+  onSelectRoute?: (routeCode: string) => void;
   children?: React.ReactNode;
 }
 
@@ -100,21 +118,6 @@ type Basemap = "map" | "satellite";
 
 const BASEMAP_STORAGE_KEY = "siridl:location-basemap";
 const DEFAULT_CENTER: [number, number] = [37.1375, -8.0231];
-
-/** Geographic outline of the Concelho de Loulé. */
-const LOULE_BOUNDARY: [number, number][] = [
-  [37.318, -8.175],
-  [37.335, -8.02],
-  [37.308, -7.865],
-  [37.215, -7.835],
-  [37.125, -7.915],
-  [37.048, -7.988],
-  [37.044, -8.055],
-  [37.058, -8.128],
-  [37.115, -8.198],
-  [37.22, -8.21],
-  [37.318, -8.175],
-];
 
 const SEVERITY_TONE: Record<SeverityBand, PopupCardBadgeTone> = {
   low: "good",
@@ -449,11 +452,9 @@ const AnomalyPinLayer: React.FC<{
 const MapControlsOverlay: React.FC<{
   basemap: Basemap;
   onBasemapChange: (next: Basemap) => void;
-  mvtEnabled: boolean;
-  onToggleMvt: () => void;
   selection: SectorSelection | null;
   cover?: MapCover;
-}> = ({ basemap, onBasemapChange, mvtEnabled, onToggleMvt, selection, cover }) => {
+}> = ({ basemap, onBasemapChange, selection, cover }) => {
   const map = useMap();
 
   const fitMunicipalBounds = () => {
@@ -470,44 +471,34 @@ const MapControlsOverlay: React.FC<{
       ref={stopLeafletBubble}
       className="pointer-events-auto absolute bottom-5 left-4 z-[600] flex flex-col gap-2"
     >
-      <div className="flex items-center overflow-hidden rounded-xl border border-border/80 bg-card/95 p-1 shadow-lg backdrop-blur-md">
+      <div className="flex w-fit items-center overflow-hidden rounded-xl border border-border/80 bg-card/95 p-1 shadow-lg backdrop-blur-md">
         <button
           type="button"
+          aria-label="Mapa"
+          title="Mapa"
           onClick={() => onBasemapChange("map")}
           className={cn(
-            "flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors",
+            "flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors sm:px-2.5",
             basemap === "map" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
           )}
         >
           <Layers className="size-3.5" />
-          Mapa
+          <span className="hidden sm:inline">Mapa</span>
         </button>
         <button
           type="button"
+          aria-label="Satélite"
+          title="Satélite"
           onClick={() => onBasemapChange("satellite")}
           className={cn(
-            "flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors",
+            "flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors sm:px-2.5",
             basemap === "satellite"
               ? "bg-primary text-primary-foreground"
               : "text-muted-foreground hover:text-foreground",
           )}
         >
           <Globe className="size-3.5" />
-          Satélite
-        </button>
-        <div className="mx-0.5 h-4 w-px bg-border" />
-        <button
-          type="button"
-          title="Camada de Mosaicos Vetoriais PostGIS (ST_AsMVT 60 FPS)"
-          onClick={onToggleMvt}
-          className={cn(
-            "flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-semibold transition-colors",
-            mvtEnabled
-              ? "bg-emerald-600 text-white"
-              : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          MVT
+          <span className="hidden sm:inline">Satélite</span>
         </button>
       </div>
 
@@ -543,6 +534,22 @@ const MapControlsOverlay: React.FC<{
   );
 };
 
+const FitRouteBounds: React.FC<{ routePoints?: [number, number][] | null }> = ({ routePoints }) => {
+  const map = useMap();
+  React.useEffect(() => {
+    if (!routePoints || routePoints.length === 0) return;
+    if (routePoints.length === 1) {
+      map.setView(routePoints[0], 16, { animate: true });
+      return;
+    }
+    const bounds = L.latLngBounds(routePoints);
+    if (bounds.isValid()) {
+      map.fitBounds(bounds, { padding: [56, 56], maxZoom: 16 });
+    }
+  }, [map, routePoints]);
+  return null;
+};
+
 export const AnomalyMapInner: React.FC<AnomalyMapProps> = ({
   center,
   zoom = 12,
@@ -558,10 +565,12 @@ export const AnomalyMapInner: React.FC<AnomalyMapProps> = ({
   roadPin,
   onRoadClick,
   selectedParish,
+  routes = [],
+  selectedRouteCode,
+  onSelectRoute,
   children,
 }) => {
   const [basemap, setBasemap] = React.useState<Basemap>("map");
-  const [mvtEnabled, setMvtEnabled] = React.useState<boolean>(true);
   const [, setCurrentZoom] = React.useState(zoom);
   const parishPolygons = React.useMemo(
     () => resolveParishPolygons(selectedParish),
@@ -603,20 +612,6 @@ export const AnomalyMapInner: React.FC<AnomalyMapProps> = ({
           <TileLayer url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" maxZoom={19} />
         )}
 
-        {/* Municipality of Loulé perimeter outline */}
-        <Polygon
-          positions={LOULE_BOUNDARY}
-          pathOptions={{
-            color: "#0f9488",
-            weight: 2.25,
-            opacity: 0.78,
-            dashArray: "6 5",
-            fillColor: "#0f9488",
-            fillOpacity: basemap === "satellite" ? 0.05 : 0.03,
-            interactive: false,
-          }}
-        />
-
         {/* Selected CAOP 2025 Parish Outline */}
         {parishPolygons &&
           parishPolygons.map((ring, idx) => (
@@ -634,6 +629,90 @@ export const AnomalyMapInner: React.FC<AnomalyMapProps> = ({
               }}
             />
           ))}
+
+        {/* Recorded /captura Patrol Routes (freshness color-coded & clickable) */}
+        <FitRouteBounds
+          routePoints={
+            selectedRouteCode && selectedRouteCode !== "all"
+              ? routes.find((r) => r.route_code === selectedRouteCode)?.points ?? null
+              : null
+          }
+        />
+        {routes.map((route) => {
+          if (!route.points || route.points.length === 0) return null;
+          const isSelected = selectedRouteCode === route.route_code;
+          const dt = new Date(route.started_at).toLocaleString("pt-PT", {
+            day: "2-digit",
+            month: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+          });
+          const label = `${route.route_code} · ${dt} · ${(route.distance_m / 1000).toFixed(2)} km · ${route.freshnessLabel}`;
+          return (
+            <React.Fragment key={route.route_code}>
+              {route.points.length >= 2 && (
+                <>
+                  <Polyline
+                    positions={route.points}
+                    pathOptions={{
+                      color: route.color,
+                      weight: isSelected ? 11 : 7,
+                      opacity: isSelected ? 0.35 : 0.2,
+                      lineCap: "round",
+                      lineJoin: "round",
+                    }}
+                    eventHandlers={{
+                      click: (e) => {
+                        L.DomEvent.stopPropagation(e);
+                        onSelectRoute?.(route.route_code);
+                      },
+                    }}
+                  />
+                  <Polyline
+                    positions={route.points}
+                    pathOptions={{
+                      color: route.color,
+                      weight: isSelected ? 5.5 : 3.5,
+                      opacity: isSelected ? 1 : 0.88,
+                      lineCap: "round",
+                      lineJoin: "round",
+                    }}
+                    eventHandlers={{
+                      click: (e) => {
+                        L.DomEvent.stopPropagation(e);
+                        onSelectRoute?.(route.route_code);
+                      },
+                    }}
+                  >
+                    <Tooltip sticky>{label}</Tooltip>
+                  </Polyline>
+                </>
+              )}
+              <CircleMarker
+                center={route.points[0]}
+                radius={isSelected ? 7 : 5}
+                pathOptions={{ color: "#ffffff", weight: 2, fillColor: route.color, fillOpacity: 1 }}
+                eventHandlers={{
+                  click: (e) => {
+                    L.DomEvent.stopPropagation(e);
+                    onSelectRoute?.(route.route_code);
+                  },
+                }}
+              >
+                <Tooltip direction="top">Início · {route.route_code}</Tooltip>
+              </CircleMarker>
+              {isSelected && route.points.length > 1 && (
+                <CircleMarker
+                  center={route.points[route.points.length - 1]}
+                  radius={7}
+                  pathOptions={{ color: "#ffffff", weight: 2, fillColor: "#f43f5e", fillOpacity: 1 }}
+                >
+                  <Tooltip direction="top">Fim · {route.route_code}</Tooltip>
+                </CircleMarker>
+              )}
+            </React.Fragment>
+          );
+        })}
 
         {/* Optional sector boundary highlight when inspecting a narrowed custom sector */}
         {selection && selection.kind === "circle" && activeRadiusM !== null && activeRadiusM < 20_000 && (
@@ -684,7 +763,7 @@ export const AnomalyMapInner: React.FC<AnomalyMapProps> = ({
         {children}
 
         {/* PostGIS Vector Tiles (ST_AsMVT 60 FPS) */}
-        <MvtTileLayer enabled={mvtEnabled} />
+        <MvtTileLayer enabled />
 
         {/* Live Telemetry Anomaly Pins */}
         {showPins && (
@@ -724,8 +803,6 @@ export const AnomalyMapInner: React.FC<AnomalyMapProps> = ({
         <MapControlsOverlay
           basemap={basemap}
           onBasemapChange={handleBasemapChange}
-          mvtEnabled={mvtEnabled}
-          onToggleMvt={() => setMvtEnabled((prev) => !prev)}
           selection={selection}
           cover={cover}
         />

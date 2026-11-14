@@ -29,18 +29,23 @@ export async function GET(
     // Fall back to local public/ if offline
   }
 
-  try {
-    const localPath = path.join(process.cwd(), "public", objectKey);
-    const bytes = await fs.readFile(localPath);
-    return new NextResponse(bytes, {
-      status: 200,
-      headers: {
-        "Content-Type": objectKey.endsWith(".png") ? "image/png" : "image/jpeg",
-        "Cache-Control": "public, max-age=3600",
-        "X-Storage-Provider": "local-public-fallback",
-      },
-    });
-  } catch {
-    return NextResponse.json({ detail: "Objeto não encontrado." }, { status: 404 });
+  for (const localPath of [
+    path.join(process.cwd(), "public", objectKey),
+    path.join(process.cwd(), "..", objectKey),
+  ]) {
+    try {
+      const bytes = await fs.readFile(localPath);
+      return new NextResponse(bytes, {
+        status: 200,
+        headers: {
+          "Content-Type": objectKey.endsWith(".png") ? "image/png" : "image/jpeg",
+          "Cache-Control": "public, max-age=3600",
+          "X-Storage-Provider": "local-public-fallback",
+        },
+      });
+    } catch {
+      // Try next local candidate
+    }
   }
+  return NextResponse.json({ detail: "Objeto não encontrado." }, { status: 404 });
 }

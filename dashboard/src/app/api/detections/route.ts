@@ -1,6 +1,5 @@
 ﻿import { NextResponse } from "next/server";
 import { listRoadAnomalies } from "@/lib/supabase-server";
-import { SIRI_ANOMALIES } from "@/models/siri-potholes";
 
 const REPAIR_STATUS_MAP: Record<string, "pending" | "scheduled" | "in_progress" | "repaired"> = {
   Pendente: "pending",
@@ -59,11 +58,14 @@ export async function GET() {
       anomalies,
       model: "SIRI-DL YOLOv11s (Supabase PostGIS + Cloudflare R2)",
     });
-  } catch {
-    return NextResponse.json({
-      source: "fallback_seed",
-      anomalies: SIRI_ANOMALIES,
-      model: "SIRI-DL YOLOv11s (Offline Seed Fallback)",
-    });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        source: "supabase_postgresql",
+        anomalies: [],
+        error: err instanceof Error ? err.message : "Supabase indisponível",
+      },
+      { status: 500 },
+    );
   }
 }

@@ -1064,7 +1064,7 @@ export const anomalyFacts = (
     );
   }
 
-  if (row.severity_history.length > 1) {
+  if (Array.isArray(row.severity_history) && row.severity_history.length > 1) {
     const first = row.severity_history[0];
     const growth = ((row.area_pct - first.area_pct) / Math.max(0.1, first.area_pct)) * 100;
     if (growth > 8) {

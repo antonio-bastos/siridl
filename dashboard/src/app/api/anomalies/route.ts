@@ -5,7 +5,7 @@ import {
   listRoadAnomalies,
   type DbRoadAnomaly,
 } from "@/lib/supabase-server";
-import { ENTRADAS_MOCK_DATA, type EntradaAnomalia } from "@/models/entradas-data";
+import { type EntradaAnomalia } from "@/models/entradas-data";
 
 function mapDbToEntrada(row: DbRoadAnomaly): EntradaAnomalia {
   const dt = new Date(row.created_at);
@@ -79,12 +79,12 @@ export async function GET() {
   } catch (err) {
     return NextResponse.json(
       {
-        source: "fallback_seed",
-        count: ENTRADAS_MOCK_DATA.length,
-        entradas: ENTRADAS_MOCK_DATA,
-        warning: err instanceof Error ? err.message : "Supabase indisponível",
+        source: "supabase_postgresql",
+        count: 0,
+        entradas: [],
+        error: err instanceof Error ? err.message : "Supabase indisponível",
       },
-      { status: 200 },
+      { status: 500 },
     );
   }
 }

@@ -2,29 +2,34 @@
 
 import React from "react";
 import { AnomalyMapWorkspace } from "@/components/map/anomaly-map-workspace";
-import {
-  DEFAULT_AUDIT_ID,
-  INITIAL_SECTOR_AUDITS,
-  SIRI_ANOMALIES,
-  SIRI_REPAIRED_HISTORY,
-} from "@/models/siri-potholes";
+import { LOULE_BOUNDARY } from "@/models/loule-boundary";
 import {
   EMPTY_ANOMALY_FILTERS,
-  selectedAnomalyRefOf,
   sectorAuditFromParams,
   type RoadAnomaly,
   type SectorAudit,
 } from "@/models/road-anomalies";
 
 const PAGE_TITLE = "SIRI-DL — Mapa Geoespacial de Anomalias em Loulé";
+const DEFAULT_AUDIT_ID = "8362dbe6-a3ea-4586-967d-955378a65ded";
+
+const EMPTY_ROWS: RoadAnomaly[] = [];
 
 export default function MapPage() {
   const [openAnomaly, setOpenAnomaly] = React.useState<RoadAnomaly | null>(null);
 
   const initialAudit = React.useMemo<SectorAudit>(() => {
-    const base =
-      INITIAL_SECTOR_AUDITS.find((a) => a.id === DEFAULT_AUDIT_ID) ??
-      INITIAL_SECTOR_AUDITS[0];
+    const base: SectorAudit = {
+      id: DEFAULT_AUDIT_ID,
+      name: "Concelho de Loulé — Município Completo",
+      locality: "Concelho de Loulé",
+      selection: {
+        kind: "polygon",
+        points: LOULE_BOUNDARY,
+      },
+      filters: EMPTY_ANOMALY_FILTERS,
+      created_at: new Date(0).toISOString(),
+    };
 
     if (typeof window === "undefined" || !window.location.search) {
       return base;
@@ -50,14 +55,6 @@ export default function MapPage() {
     };
   }, []);
 
-  const initialAnomalyId = React.useMemo<number | null>(() => {
-    if (typeof window === "undefined") return null;
-    const ref = selectedAnomalyRefOf(window.location.hash);
-    if (!ref) return null;
-    const found = SIRI_ANOMALIES.find((a) => a.reference === ref || String(a.id) === ref);
-    return found?.id ?? null;
-  }, []);
-
   React.useEffect(() => {
     document.title = openAnomaly
       ? `#${openAnomaly.reference} · ${openAnomaly.street} — SIRI-DL`
@@ -66,10 +63,10 @@ export default function MapPage() {
 
   return (
     <AnomalyMapWorkspace
-      initialAnomalies={SIRI_ANOMALIES}
-      repairedPool={SIRI_REPAIRED_HISTORY}
+      initialAnomalies={EMPTY_ROWS}
+      repairedPool={EMPTY_ROWS}
       initialAudit={initialAudit}
-      initialAnomalyId={initialAnomalyId}
+      initialAnomalyId={null}
       onOpenAnomalyChange={setOpenAnomaly}
     />
   );

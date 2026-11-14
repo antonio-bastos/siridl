@@ -27,6 +27,7 @@ import {
   MoreHorizontal,
   Navigation,
   Route,
+  Trash2,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -48,6 +49,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -72,6 +80,8 @@ export interface EntradasTableProps {
   data: EntradaAnomalia[];
   onStatusChange: (id: string, nextStatus: EstadoEntrada) => void;
   onBulkStatusChange: (ids: string[], nextStatus: EstadoEntrada) => void;
+  onDeleteEntry: (id: string) => void;
+  onBulkDelete: (ids: string[]) => void;
 }
 
 const STATUS_BADGE_CLASSES: Record<EstadoEntrada, string> = {
@@ -113,6 +123,8 @@ export function EntradasTable({
   data,
   onStatusChange,
   onBulkStatusChange,
+  onDeleteEntry,
+  onBulkDelete,
 }: EntradasTableProps) {
   const router = useRouter();
   const [sorting, setSorting] = React.useState<SortingState>([]);
@@ -434,6 +446,14 @@ export function EntradasTable({
                     <CheckCircle2 className="mr-2 size-4 text-emerald-600" />
                     Marcar como Resolvido
                   </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-rose-600 focus:bg-rose-50 focus:text-rose-700 dark:text-rose-400 dark:focus:bg-rose-950/50 dark:focus:text-rose-300"
+                    onClick={() => onDeleteEntry(item.id)}
+                  >
+                    <Trash2 className="mr-2 size-4" />
+                    Eliminar Registo
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -442,7 +462,7 @@ export function EntradasTable({
         enableSorting: false,
       },
     ],
-    [onStatusChange, router],
+    [onDeleteEntry, onStatusChange, router],
   );
 
   const table = useLegacyTable({
@@ -538,6 +558,19 @@ export function EntradasTable({
             </Button>
 
             <Button
+              size="sm"
+              variant="outline"
+              className="h-8 border-rose-300 bg-white text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:border-rose-800 dark:bg-card dark:text-rose-400 dark:hover:bg-rose-950/50"
+              onClick={() => {
+                onBulkDelete(selectedIds);
+                setRowSelection({});
+              }}
+            >
+              <Trash2 className="mr-1.5 size-3.5" />
+              Eliminar ({selectedIds.length})
+            </Button>
+
+            <Button
               size="icon-sm"
               variant="ghost"
               aria-label="Limpar seleção"
@@ -550,7 +583,7 @@ export function EntradasTable({
       )}
 
       {/* ReUI c-table-8 adapted Data Table */}
-      <div className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+      <div className="w-full overflow-x-auto rounded-xl border border-border bg-card shadow-xs">
         <Table>
           <TableHeader className="bg-muted/40 [&_tr]:border-b [&_tr]:border-border/70">
             {table.getHeaderGroups().map((headerGroup) => (
@@ -598,14 +631,34 @@ export function EntradasTable({
 
         {/* Pagination Footer */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/20 px-4 py-2.5 text-xs text-muted-foreground">
-          <span>
-            A mostrar{" "}
-            <strong className="font-medium text-foreground">
-              {table.getRowModel().rows.length}
-            </strong>{" "}
-            de <strong className="font-medium text-foreground">{data.length}</strong>{" "}
-            {data.length === 1 ? "entrada" : "entradas"}
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span>
+              A mostrar{" "}
+              <strong className="font-medium text-foreground">
+                {table.getRowModel().rows.length}
+              </strong>{" "}
+              de <strong className="font-medium text-foreground">{data.length}</strong>{" "}
+              {data.length === 1 ? "entrada" : "entradas"}
+            </span>
+            <div className="flex items-center gap-1.5">
+              <span>Por página:</span>
+              <Select
+                value={String(table.getState().pagination.pageSize)}
+                onValueChange={(value) => table.setPageSize(Number(value))}
+              >
+                <SelectTrigger className="h-7 w-[74px] bg-background text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {[10, 25, 50, 100].map((size) => (
+                    <SelectItem key={size} value={String(size)}>
+                      {size}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
 
           <div className="flex items-center gap-2">
             <span>

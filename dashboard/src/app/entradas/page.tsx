@@ -3,14 +3,18 @@
 import React from "react";
 import {
   AlertTriangle,
+  Camera,
   CheckCircle2,
   ClipboardList,
   Download,
   FileJson,
   Layers,
+  Loader2,
   Plus,
   RotateCcw,
   Search,
+  UploadCloud,
+  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -35,10 +39,11 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { EntradasTable } from "@/components/entradas/entradas-table";
 import { LocationPickerMap } from "@/components/entradas/location-picker-map";
+import { extractExifGpsFromFile } from "@/lib/exif-gps";
+import { compressImageAspectFit } from "@/lib/image-resize";
 import { findLouleParishForPoint } from "@/models/loule-parishes-geojson";
 import {
   CLASSIFICACAO_VIA_LIST,
-  ENTRADAS_MOCK_DATA,
   ESTADO_LIST,
   FREGUESIA_LIST,
   GESTAO_FILTER_OPTIONS,
@@ -56,24 +61,24 @@ import {
 } from "@/models/entradas-data";
 
 export default function EntradasPage() {
-  const [entries, setEntries] = React.useState<EntradaAnomalia[]>(ENTRADAS_MOCK_DATA);
+  const [entries, setEntries] = React.useState<EntradaAnomalia[]>([]);
+
+  const refreshEntries = React.useCallback(async () => {
+    try {
+      const res = await fetch("/api/anomalies", { cache: "no-store" });
+      if (!res.ok) return;
+      const data: { entradas?: EntradaAnomalia[] } = await res.json();
+      if (Array.isArray(data?.entradas)) {
+        setEntries(data.entradas);
+      }
+    } catch {
+      // Keep current state if offline
+    }
+  }, []);
 
   React.useEffect(() => {
-    let active = true;
-    fetch("/api/anomalies", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { entradas?: EntradaAnomalia[] } | null) => {
-        if (active && Array.isArray(data?.entradas) && data.entradas.length > 0) {
-          setEntries(data.entradas);
-        }
-      })
-      .catch(() => {
-        // Keep initial seeded data if offline
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    void refreshEntries();
+  }, [refreshEntries]);
   const [search, setSearch] = React.useState("");
   const [tipoFilter, setTipoFilter] = React.useState<string>("all");
   const [gravidadeFilter, setGravidadeFilter] = React.useState<string>("all");
@@ -93,6 +98,19 @@ export default function EntradasPage() {
   const [newLat, setNewLat] = React.useState<number>(37.0715);
   const [newLng, setNewLng] = React.useState<number>(-8.1025);
   const [newNotas, setNewNotas] = React.useState("");
+  const [manualPhotoFile, setManualPhotoFile] = React.useState<File | null>(null);
+  const [manualPhotoPreviewUrl, setManualPhotoPreviewUrl] = React.useState<string | null>(null);
+  const [submittingManual, setSubmittingManual] = React.useState(false);
+  const [manualAiError, setManualAiError] = React.useState<string | null>(null);
+  const manualPhotoInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      if (manualPhotoPreviewUrl) {
+        URL.revokeObjectURL(manualPhotoPreviewUrl);
+      }
+    };
+  }, [manualPhotoPreviewUrl]);
 
   const handlePickManualLocation = React.useCallback(async (lat: number, lng: number) => {
     setNewLat(lat);
@@ -232,62 +250,189 @@ export default function EntradasPage() {
     [],
   );
 
+  const handleManualPhotoSelected = React.useCallback(
+    async (file: File | null) => {
+      if (!file) return;
+      if (!file.type.startsWith("image/")) {
+        toast.error("Por favor selecione uma imagem válida (JPG, PNG ou WebP).");
+        return;
+      }
+      const exifCoords = await extractExifGpsFromFile(file);
+      const optimized = await compressImageAspectFit(file, 1280, 0.85);
+      if (manualPhotoPreviewUrl) {
+        URL.revokeObjectURL(manualPhotoPreviewUrl);
+      }
+      setManualPhotoFile(optimized);
+      setManualPhotoPreviewUrl(URL.createObjectURL(optimized));
+      setManualAiError(null);
+      if (exifCoords) {
+        void handlePickManualLocation(exifCoords.lat, exifCoords.lng);
+        toast.success("Coordenadas GPS extraídas dos dados EXIF da foto.");
+      }
+    },
+    [handlePickManualLocation, manualPhotoPreviewUrl],
+  );
+
+  const handleDeleteEntry = React.useCallback(
+    async (id: string) => {
+      const previous = entries;
+      setEntries((prev) => prev.filter((e) => e.id !== id));
+      try {
+        const res = await fetch(`/api/anomalies/${encodeURIComponent(id)}`, {
+          method: "DELETE",
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        toast.success(`Registo #${id} eliminado`);
+      } catch {
+        setEntries(previous);
+        toast.error(`Não foi possível eliminar o registo #${id}.`);
+      }
+    },
+    [entries],
+  );
+
+  const handleBulkDelete = React.useCallback(
+    async (ids: string[]) => {
+      if (ids.length === 0) return;
+      const previous = entries;
+      const idSet = new Set(ids);
+      setEntries((prev) => prev.filter((e) => !idSet.has(e.id)));
+      try {
+        const results = await Promise.all(
+          ids.map((id) =>
+            fetch(`/api/anomalies/${encodeURIComponent(id)}`, { method: "DELETE" }),
+          ),
+        );
+        if (results.some((r) => !r.ok)) {
+          throw new Error("Partial delete failure");
+        }
+        toast.success(`${ids.length} ${ids.length === 1 ? "registo eliminado" : "registos eliminados"}`);
+      } catch {
+        setEntries(previous);
+        void refreshEntries();
+        toast.error("Ocorreu um erro ao eliminar alguns registos.");
+      }
+    },
+    [entries, refreshEntries],
+  );
+
   const handleCreateManualEntry = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!manualPhotoFile) {
+      toast.error("Adicione uma fotografia da anomalia para validação com YOLOv11.");
+      return;
+    }
     if (!newRua.trim()) {
       toast.error("Indique o nome da rua ou via.");
       return;
     }
-    const depthCm = Math.min(35, Math.max(0.5, Number(newProfundidade) || 4.5));
-    const estimatedAreaCm2 = Math.round(depthCm * 380);
-    const cob = Math.min(8, Math.max(0.4, Number((estimatedAreaCm2 / 1400).toFixed(2))));
-    const nextNum = 101 + entries.length;
-    const candidate: EntradaAnomalia = {
-      id: `ANM-${nextNum}-${Date.now().toString().slice(-3)}`,
-      tipo: newTipo,
-      confianca: 1.0,
-      rua: newRua.trim(),
-      freguesia: newFreguesia,
-      classificacaoVia: newVia,
-      coberturaPct: cob,
-      profundidadeCm: depthCm,
-      areaEstimadaM2: Number((estimatedAreaCm2 / 10_000).toFixed(2)),
-      areaEstimadaCm2: estimatedAreaCm2,
-      estado: "Pendente",
-      ultimaDetecaoIso: new Date().toISOString(),
-      ultimaDetecaoLabel: "14 Nov 2026, Agora",
-      recorrencia: 1,
-      lat: Number.isFinite(newLat) ? newLat : 37.0715,
-      lng: Number.isFinite(newLng) ? newLng : -8.1025,
-      viatura: "Registo Manual (Obras Públicas)",
-      imagemUrl: "/api/media/assets/reference.jpg",
-      thumbPosition: "50% 50%",
-      bbox: { xPct: 35, yPct: 45, wPct: 30, hPct: 22, className: "manual" },
-      notas: newNotas.trim() || undefined,
+
+    setSubmittingManual(true);
+    setManualAiError(null);
+
+    const categoryMap: Record<string, string> = {
+      "Buraco no Pavimento": "buraco",
+      "Fissura Longitudinal": "fissura",
+      "Tampa de Esgoto Desnivelada": "tampa",
+      "Sinalização Danificada": "sinalizacao",
     };
 
     try {
-      const res = await fetch("/api/anomalies", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(candidate),
-      });
-      const data = await res.json();
-      const saved: EntradaAnomalia = res.ok && data?.entrada ? data.entrada : candidate;
-      setEntries((prev) => [saved, ...prev]);
-      toast.success(`Registo #${saved.id} guardado no Supabase`);
-    } catch {
-      setEntries((prev) => [candidate, ...prev]);
-      toast.success(`Registo #${candidate.id} adicionado localmente`);
-    }
+      const formData = new FormData();
+      formData.append("image", manualPhotoFile);
+      formData.append("lat", String(Number.isFinite(newLat) ? newLat : 37.0715));
+      formData.append("lng", String(Number.isFinite(newLng) ? newLng : -8.1025));
+      formData.append("category", categoryMap[newTipo] ?? "auto");
+      const obs = newNotas.trim();
+      formData.append(
+        "description",
+        obs ? `${obs} (Via: ${newRua.trim()})` : `Registo manual • ${newRua.trim()}`,
+      );
 
-    setManualOpen(false);
-    setNewRua("");
-    setNewNotas("");
+      const yoloRes = await fetch("/api/citizen/report-photo", {
+        method: "POST",
+        body: formData,
+      });
+      const yoloPayload = await yoloRes.json();
+
+      if (
+        yoloPayload?.status === "rejected_by_ai" ||
+        yoloPayload?.status === "rejected_by_quality_gate"
+      ) {
+        const msg =
+          typeof yoloPayload?.message === "string"
+            ? yoloPayload.message
+            : "A IA não confirmou anomalia viária nesta fotografia.";
+        setManualAiError(msg);
+        toast.warning(msg);
+        return;
+      }
+
+      if (yoloPayload?.status === "accepted" && yoloPayload?.mode !== "demo_fallback") {
+        await refreshEntries();
+        toast.success(
+          `Anomalia validada por YOLOv11 e registada (#${yoloPayload.anomaly_id ?? "novo"})`,
+        );
+      } else {
+        // Fallback persistence when FastAPI backend is offline
+        const depthCm = Math.min(35, Math.max(0.5, Number(newProfundidade) || 4.5));
+        const estimatedAreaCm2 = Math.round(depthCm * 380);
+        const cob = Math.min(8, Math.max(0.4, Number((estimatedAreaCm2 / 1400).toFixed(2))));
+        const nextNum = 101 + entries.length;
+        const candidate: EntradaAnomalia = {
+          id: `ANM-${nextNum}-${Date.now().toString().slice(-3)}`,
+          tipo: newTipo,
+          confianca: typeof yoloPayload?.confidence === "number" ? yoloPayload.confidence : 1.0,
+          rua: newRua.trim(),
+          freguesia: newFreguesia,
+          classificacaoVia: newVia,
+          coberturaPct: cob,
+          profundidadeCm: depthCm,
+          areaEstimadaM2: Number((estimatedAreaCm2 / 10_000).toFixed(2)),
+          areaEstimadaCm2: estimatedAreaCm2,
+          estado: "Pendente",
+          ultimaDetecaoIso: new Date().toISOString(),
+          ultimaDetecaoLabel: "Agora",
+          recorrencia: 1,
+          lat: Number.isFinite(newLat) ? newLat : 37.0715,
+          lng: Number.isFinite(newLng) ? newLng : -8.1025,
+          viatura: "Registo Manual (Obras Públicas)",
+          imagemUrl: "/api/media/assets/reference.jpg",
+          thumbPosition: "50% 50%",
+          bbox: { xPct: 35, yPct: 45, wPct: 30, hPct: 22, className: "manual" },
+          notas: obs || undefined,
+        };
+        const res = await fetch("/api/anomalies", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(candidate),
+        });
+        const data = await res.json();
+        const saved: EntradaAnomalia = res.ok && data?.entrada ? data.entrada : candidate;
+        setEntries((prev) => [saved, ...prev]);
+        toast.success(`Registo #${saved.id} guardado no Supabase`);
+      }
+
+      setManualOpen(false);
+      setNewRua("");
+      setNewNotas("");
+      setManualPhotoFile(null);
+      if (manualPhotoPreviewUrl) {
+        URL.revokeObjectURL(manualPhotoPreviewUrl);
+        setManualPhotoPreviewUrl(null);
+      }
+      setManualAiError(null);
+    } catch {
+      toast.error("Ocorreu um erro ao validar a fotografia com o modelo YOLOv11.");
+    } finally {
+      setSubmittingManual(false);
+    }
   };
 
   return (
-    <main className="h-svh overflow-y-auto bg-background px-4 py-6 sm:px-6 lg:px-8">
+    <div className="min-h-full bg-background px-4 py-6 sm:px-6 lg:px-8">
       <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-6">
         {/* Page Header */}
         <header className="flex flex-wrap items-end justify-between gap-4">
@@ -406,7 +551,7 @@ export default function EntradasPage() {
           aria-label="Filtros da tabela"
           className="flex flex-wrap items-center gap-2.5 rounded-xl border border-border bg-card p-3 shadow-xs"
         >
-          <div className="relative min-w-[240px] flex-1">
+          <div className="relative w-full min-w-0 sm:min-w-[240px] sm:flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={search}
@@ -417,7 +562,7 @@ export default function EntradasPage() {
           </div>
 
           <Select value={tipoFilter} onValueChange={setTipoFilter}>
-            <SelectTrigger className="h-9 w-[195px] text-xs">
+            <SelectTrigger className="h-9 w-full text-xs sm:w-[195px]">
               <SelectValue placeholder="Tipo de Anomalia" />
             </SelectTrigger>
             <SelectContent>
@@ -431,7 +576,7 @@ export default function EntradasPage() {
           </Select>
 
           <Select value={gravidadeFilter} onValueChange={setGravidadeFilter}>
-            <SelectTrigger className="h-9 w-[145px] text-xs">
+            <SelectTrigger className="h-9 w-full text-xs sm:w-[145px]">
               <SelectValue placeholder="Gravidade" />
             </SelectTrigger>
             <SelectContent>
@@ -445,7 +590,7 @@ export default function EntradasPage() {
           </Select>
 
           <Select value={estadoFilter} onValueChange={setEstadoFilter}>
-            <SelectTrigger className="h-9 w-[155px] text-xs">
+            <SelectTrigger className="h-9 w-full text-xs sm:w-[155px]">
               <SelectValue placeholder="Estado" />
             </SelectTrigger>
             <SelectContent>
@@ -459,7 +604,7 @@ export default function EntradasPage() {
           </Select>
 
           <Select value={viaFilter} onValueChange={setViaFilter}>
-            <SelectTrigger className="h-9 w-[165px] text-xs">
+            <SelectTrigger className="h-9 w-full text-xs sm:w-[165px]">
               <SelectValue placeholder="Classificação da Via" />
             </SelectTrigger>
             <SelectContent>
@@ -473,7 +618,7 @@ export default function EntradasPage() {
           </Select>
 
           <Select value={freguesiaFilter} onValueChange={setFreguesiaFilter}>
-            <SelectTrigger className="h-9 w-[155px] text-xs">
+            <SelectTrigger className="h-9 w-full text-xs sm:w-[155px]">
               <SelectValue placeholder="Freguesia" />
             </SelectTrigger>
             <SelectContent>
@@ -487,7 +632,7 @@ export default function EntradasPage() {
           </Select>
 
           <Select value={gestaoFilter} onValueChange={setGestaoFilter}>
-            <SelectTrigger className="h-9 w-[185px] text-xs">
+            <SelectTrigger className="h-9 w-full text-xs sm:w-[185px]">
               <SelectValue placeholder="Gestão / Competência" />
             </SelectTrigger>
             <SelectContent>
@@ -513,12 +658,14 @@ export default function EntradasPage() {
           data={filteredEntries}
           onStatusChange={handleStatusChange}
           onBulkStatusChange={handleBulkStatusChange}
+          onDeleteEntry={handleDeleteEntry}
+          onBulkDelete={handleBulkDelete}
         />
       </div>
 
       {/* + Novo Registo Manual Dialog */}
       <Dialog open={manualOpen} onOpenChange={setManualOpen}>
-        <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
+        <DialogContent className="max-h-[90svh] w-[calc(100vw-1.5rem)] max-w-xl overflow-y-auto">
           <form onSubmit={handleCreateManualEntry}>
             <DialogHeader>
               <DialogTitle>Novo Registo Manual de Anomalia</DialogTitle>
@@ -528,6 +675,65 @@ export default function EntradasPage() {
             </DialogHeader>
 
             <div className="grid gap-4 py-4">
+              {/* Fotografia da Anomalia (YOLOv11) */}
+              <div className="grid gap-1.5">
+                <Label>Fotografia da Anomalia (Validação YOLOv11)</Label>
+                <input
+                  ref={manualPhotoInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="sr-only"
+                  onChange={(e) => {
+                    void handleManualPhotoSelected(e.target.files?.[0] ?? null);
+                    e.target.value = "";
+                  }}
+                />
+                {manualPhotoPreviewUrl ? (
+                  <div className="relative overflow-hidden rounded-xl border border-border bg-black">
+                    <img
+                      src={manualPhotoPreviewUrl}
+                      alt="Pré-visualização da anomalia"
+                      className="max-h-48 w-full object-contain"
+                    />
+                    <div className="flex items-center justify-between gap-2 border-t border-border bg-muted/90 px-3 py-2 text-xs">
+                      <span className="truncate text-muted-foreground">
+                        {manualPhotoFile?.name}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs"
+                        onClick={() => manualPhotoInputRef.current?.click()}
+                      >
+                        <Camera className="mr-1.5 size-3.5" />
+                        Trocar Foto
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => manualPhotoInputRef.current?.click()}
+                    className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-emerald-300 bg-emerald-50/40 px-4 py-5 text-center transition-colors hover:bg-emerald-50/80 dark:border-emerald-800/60 dark:bg-emerald-950/20"
+                  >
+                    <UploadCloud className="size-6 text-emerald-600" />
+                    <div className="text-xs font-medium text-foreground">
+                      Carregar fotografia do buraco / anomalia
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">
+                      O modelo YOLOv11 irá validar e detetar a anomalia automaticamente
+                    </div>
+                  </button>
+                )}
+                {manualAiError && (
+                  <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
+                    <XCircle className="mt-0.5 size-4 shrink-0 text-amber-600" />
+                    <span>{manualAiError}</span>
+                  </div>
+                )}
+              </div>
+
               <LocationPickerMap
                 lat={newLat}
                 lng={newLng}
@@ -666,16 +872,32 @@ export default function EntradasPage() {
             </div>
 
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setManualOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={submittingManual}
+                onClick={() => setManualOpen(false)}
+              >
                 Cancelar
               </Button>
-              <Button type="submit" className="bg-emerald-600 text-white hover:bg-emerald-700">
-                Guardar Registo
+              <Button
+                type="submit"
+                disabled={submittingManual}
+                className="bg-emerald-600 text-white hover:bg-emerald-700"
+              >
+                {submittingManual ? (
+                  <>
+                    <Loader2 className="mr-2 size-4 animate-spin" />
+                    A validar com YOLOv11...
+                  </>
+                ) : (
+                  "Validar e Guardar"
+                )}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
-    </main>
+    </div>
   );
 }

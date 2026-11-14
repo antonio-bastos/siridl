@@ -53,6 +53,7 @@ LOCAL_STORE_PATH = UPLOAD_ROOT / "local_anomalies.json"
 LOCAL_STORE_LOCK = Lock()
 
 AI_CONFIDENCE_GATE = 0.45
+PHOTO_CONFIDENCE_GATE = 0.25
 DEDUP_RADIUS_METERS = 3.0
 MIN_VIDEO_SPEED_KMH = 3.0
 TARGET_SAMPLE_FPS = 6.0
@@ -185,7 +186,7 @@ def _store_evidence_image_r2(
     cv2.imwrite(str(UPLOAD_ROOT / filename), frame_bgr, [cv2.IMWRITE_JPEG_QUALITY, quality])
     return {
         "image_key": object_key,
-        "image_url": f"/uploads/citizen/{filename}",
+        "image_url": f"/api/media/uploads/citizen/{filename}",
         "asset_meta": None,
     }
 
@@ -206,6 +207,7 @@ def _persist_anomaly_postgis(
     sharpness_score: float = 0.0,
     frames_tracked: int = 1,
     asset_meta: Optional[dict[str, Any]] = None,
+    deduplicate: bool = True,
 ) -> Optional[dict[str, Any]]:
     database_url = get_database_url()
     if not database_url or psycopg is None:
@@ -237,25 +239,28 @@ def _persist_anomaly_postgis(
             final_severity = priority_info["severity"]
             nearby_poi = priority_info["nearby_poi"]
 
-            # 2. Deduplicate within 3 meters using PostGIS geography distance.
-            cur.execute(
-                """
-                SELECT id, anomaly_code, times_detected, street_name
-                FROM road_anomalies
-                WHERE ST_DWithin(
-                    geom,
-                    ST_SetSRID(ST_MakePoint(%(lng)s, %(lat)s), 4326)::geography,
-                    %(radius_m)s
+            # 2. Deduplicate within 3 meters using PostGIS geography distance (when enabled).
+            existing = None
+            if deduplicate:
+                cur.execute(
+                    """
+                    SELECT id, anomaly_code, times_detected, street_name
+                    FROM road_anomalies
+                    WHERE deleted_at IS NULL
+                      AND ST_DWithin(
+                        geom,
+                        ST_SetSRID(ST_MakePoint(%(lng)s, %(lat)s), 4326)::geography,
+                        %(radius_m)s
+                    )
+                    ORDER BY ST_Distance(
+                        geom,
+                        ST_SetSRID(ST_MakePoint(%(lng)s, %(lat)s), 4326)::geography
+                    ) ASC
+                    LIMIT 1;
+                    """,
+                    {"lat": final_lat, "lng": final_lng, "radius_m": DEDUP_RADIUS_METERS},
                 )
-                ORDER BY ST_Distance(
-                    geom,
-                    ST_SetSRID(ST_MakePoint(%(lng)s, %(lat)s), 4326)::geography
-                ) ASC
-                LIMIT 1;
-                """,
-                {"lat": final_lat, "lng": final_lng, "radius_m": DEDUP_RADIUS_METERS},
-            )
-            existing = cur.fetchone()
+                existing = cur.fetchone()
 
             asset_id: Optional[str] = None
             if asset_meta and asset_meta.get("ok"):
@@ -519,6 +524,7 @@ def _persist_anomaly_local(
     estimated_area_cm2: float = 0.0,
     sharpness_score: float = 0.0,
     frames_tracked: int = 1,
+    deduplicate: bool = True,
 ) -> dict[str, Any]:
     """Local JSON fallback with road map-matching, 3m deduplication & 100m buffer priority boost."""
     road_match = snap_to_road_network(lat, lng, cur=None)
@@ -688,6 +694,50 @@ def _resize_aspect_fit(image_bgr: np.ndarray, max_dim: int = 1280) -> np.ndarray
     return cv2.resize(image_bgr, (new_w, new_h), interpolation=cv2.INTER_AREA)
 
 
+def _extract_model_detections(results: Any, frame_w: int, frame_h: int, min_conf: float) -> list[dict[str, Any]]:
+    """Extract normalized detection dicts from Ultralytics model.predict() results."""
+    if not results or results[0].boxes is None or len(results[0].boxes) == 0:
+        return []
+    boxes = results[0].boxes
+    frame_area = max(1, frame_w * frame_h)
+    detections: list[dict[str, Any]] = []
+    for coords, conf_val in zip(boxes.xyxy.cpu().tolist(), boxes.conf.cpu().tolist()):
+        conf = float(conf_val)
+        if conf < min_conf:
+            continue
+        x1, y1, x2, y2 = [float(v) for v in coords]
+        area_pct = ((x2 - x1) * (y2 - y1) / frame_area) * 100.0
+        detections.append(
+            {
+                "x1": x1,
+                "y1": y1,
+                "x2": x2,
+                "y2": y2,
+                "confidence": conf,
+                "area_pct": area_pct,
+            }
+        )
+    return detections
+
+
+def _detect_photo_anomalies(predictor: PotholePredictor, frame_bgr: np.ndarray) -> list[dict[str, Any]]:
+    """Run YOLO inference matching /captura (imgsz=1280) with multi-scale TTA fallback for varied resolutions."""
+    h_img, w_img = frame_bgr.shape[:2]
+    for imgsz, augment in ((1280, False), (640, True), (1280, True)):
+        results = predictor.model.predict(
+            source=frame_bgr,
+            conf=PHOTO_CONFIDENCE_GATE,
+            iou=0.70,
+            imgsz=imgsz,
+            augment=augment,
+            verbose=False,
+        )
+        detections = _extract_model_detections(results, w_img, h_img, PHOTO_CONFIDENCE_GATE)
+        if detections:
+            return detections
+    return []
+
+
 @router.post("/report-photo")
 async def report_photo(
     image: UploadFile = File(...),
@@ -722,16 +772,15 @@ async def report_photo(
         }
 
     predictor = _get_predictor()
-    records, _, _ = predictor.predict(frame_bgr, save=False)
-    detections = records[0]["detections"] if records else []
+    detections = _detect_photo_anomalies(predictor, frame_bgr)
 
     max_conf = max((float(d["confidence"]) for d in detections), default=0.0)
-    if not detections or max_conf < AI_CONFIDENCE_GATE:
+    if not detections or max_conf < PHOTO_CONFIDENCE_GATE:
         return {
             "status": "rejected_by_ai",
             "message": (
                 "A IA não detetou anomalias viárias com confiança suficiente "
-                f"(máximo {max_conf * 100:.1f}%, mínimo exigido {AI_CONFIDENCE_GATE * 100:.0f}%). "
+                f"(máximo {max_conf * 100:.1f}%, mínimo exigido {PHOTO_CONFIDENCE_GATE * 100:.0f}%). "
                 "Aproxime a câmara do pavimento com boa iluminação e tente novamente."
             ),
             "max_confidence": round(max_conf, 4),

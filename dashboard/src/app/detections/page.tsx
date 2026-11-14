@@ -12,7 +12,6 @@ import {
   RefreshCw,
   ShieldAlert,
 } from "lucide-react";
-import { AppShell } from "@/components/layout/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -138,8 +137,7 @@ export default function DetectionsFeedPage() {
   };
 
   return (
-    <AppShell>
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 sm:p-6">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 sm:p-6">
         <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border/70 bg-card/80 p-5 shadow-sm">
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary">
@@ -252,7 +250,7 @@ export default function DetectionsFeedPage() {
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <div className="flex w-full shrink-0 flex-wrap items-center gap-2 sm:w-auto">
                     <select
                       aria-label={`Motivo de falso positivo para ${item.id}`}
                       value={reason}
@@ -263,7 +261,7 @@ export default function DetectionsFeedPage() {
                           [item.id]: e.target.value as FalsePositiveReason,
                         }))
                       }
-                      className="h-9 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 sm:flex-initial"
                     >
                       {FALSE_POSITIVE_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -293,6 +291,5 @@ export default function DetectionsFeedPage() {
           </div>
         )}
       </div>
-    </AppShell>
   );
 }

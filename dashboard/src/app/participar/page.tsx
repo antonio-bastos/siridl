@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Compass,
   FileVideo,
   Info,
   Loader2,
@@ -255,12 +254,8 @@ export default function ParticiparPage() {
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8">
       {/* Header */}
-      <header className="flex flex-col gap-3 rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/90 via-white to-slate-50 p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+      <header className="flex flex-col gap-3 rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/90 via-white to-slate-50 p-5 shadow-sm">
         <div className="space-y-1">
-          <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-100/70 px-3 py-1 text-xs font-semibold text-emerald-800">
-            <Sparkles className="h-3.5 w-3.5" />
-            Portal do Cidadão • Município de Loulé
-          </div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Eu Participo
           </h1>
@@ -268,13 +263,6 @@ export default function ParticiparPage() {
             Reporte anomalias na via pública com validação automática por visão computacional
             (YOLOv11) ou submeta gravações de percurso com telemetria GPS.
           </p>
-        </div>
-        <div className="flex items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-600 shadow-xs sm:self-center">
-          <Compass className="h-4 w-4 text-emerald-600" />
-          <div>
-            <div className="font-semibold text-slate-800">Privacidade RGPD</div>
-            <div>Rostos e matrículas desfocados automaticamente</div>
-          </div>
         </div>
       </header>
 
@@ -520,18 +508,6 @@ export default function ParticiparPage() {
                   </>
                 )}
               </button>
-
-              {photoStage === "validating" && (
-                <div className="mt-4 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs text-emerald-800">
-                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-emerald-600" />
-                  <div>
-                    <p className="font-semibold">A validar imagem com YOLOv11...</p>
-                    <p className="text-emerald-700">
-                      A verificar defeitos no pavimento, calcular severidade e aplicar anonimização RGPD.
-                    </p>
-                  </div>
-                </div>
-              )}
 
               {photoResult && photoResult.status === "accepted" && (
                 <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">

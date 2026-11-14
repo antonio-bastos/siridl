@@ -89,6 +89,11 @@ export interface ThermalHeatmapSummary {
   metricStats: Record<ThermalMetric, MetricStats>;
 }
 
+function isDegradingPoint(point: AnomalyPoint): boolean {
+  const history = Array.isArray(point.severity_history) ? point.severity_history : [];
+  return history.length > 1 && (point.area_pct ?? 0) > (history[0]?.area_pct ?? 0);
+}
+
 function calculateMedian(values: number[]): number {
   if (!values.length) return 0;
   const sorted = [...values].sort((a, b) => a - b);
@@ -116,8 +121,8 @@ export function aggregateThermalZones(points: AnomalyPoint[], resolution = 8): T
     const zoneName = point.locality || point.city || "Concelho de Loulé";
     const zone = subZoneMap.get(zoneName) ?? { count: 0, sevTotal: 0, degrading: 0, scheduled: 0 };
     zone.count += 1;
-    zone.sevTotal += Math.round(point.area_pct * 100);
-    if (point.severity_history.length > 1 && point.area_pct > point.severity_history[0].area_pct) {
+    zone.sevTotal += Math.round((point.area_pct ?? 0) * 100);
+    if (isDegradingPoint(point)) {
       zone.degrading += 1;
     }
     if (point.repair_status !== "pending") zone.scheduled += 1;
@@ -150,9 +155,9 @@ export function aggregateThermalZones(points: AnomalyPoint[], resolution = 8): T
     >();
 
     for (const p of cellPoints) {
-      const sev = Math.round(p.area_pct * 100);
+      const sev = Math.round((p.area_pct ?? 0) * 100);
       totalSev += sev;
-      const isDegrading = p.severity_history.length > 1 && p.area_pct > p.severity_history[0].area_pct;
+      const isDegrading = isDegradingPoint(p);
       const isScheduled = p.repair_status !== "pending";
       if (isDegrading) degradingCount += 1;
       if (isScheduled) scheduledCount += 1;

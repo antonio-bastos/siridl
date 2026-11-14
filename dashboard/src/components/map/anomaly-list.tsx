@@ -178,7 +178,7 @@ const AnomalyRow = React.memo<AnomalyRowProps>(function AnomalyRow({
   onToggleExcluded,
   onRemoveAdded,
 }) {
-  const box = row.detections[0];
+  const box = Array.isArray(row.detections) ? row.detections[0] : undefined;
   return (
     <div
       data-anomaly-row={row.id}
@@ -219,7 +219,7 @@ const AnomalyRow = React.memo<AnomalyRowProps>(function AnomalyRow({
           />
           {box && (
             <svg
-              viewBox={`0 0 ${row.image_width} ${row.image_height}`}
+              viewBox={`0 0 ${row.image_width || 1280} ${row.image_height || 720}`}
               preserveAspectRatio="xMidYMid slice"
               className="pointer-events-none absolute inset-0 h-full w-full"
             >

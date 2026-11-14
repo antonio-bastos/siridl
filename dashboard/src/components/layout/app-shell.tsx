@@ -2,18 +2,19 @@
 
 import React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   ClipboardList,
   Cpu,
   MapPin,
   Megaphone,
+  Menu,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
-  Radar,
   Sun,
   Video,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -84,10 +85,34 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
 const THEME_KEY = "siridl:theme";
 const RAIL_KEY = "siridl:rail";
 
+const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
+  "/map": { title: "Mapa de estado da via", subtitle: "Concelho de Loulé — Deteções YOLOv11s" },
+  "/market": { title: "Mapa de estado da via", subtitle: "Concelho de Loulé — Deteções YOLOv11s" },
+  "/entradas": { title: "Entradas de Anomalias", subtitle: "Gestão e ordens de reparação municipal" },
+  "/participar": { title: "Eu Participo", subtitle: "Portal do Cidadão · Loulé" },
+  "/captura": { title: "Captura ao Vivo", subtitle: "Inspeção viária em tempo real" },
+  "/detections": { title: "Feed de Deteções", subtitle: "Active Learning & Cloudflare R2" },
+};
+
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const pathname = usePathname();
+  const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = React.useState(true);
+  const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
   const [dark, setDark] = React.useState(false);
+
+  React.useEffect(() => {
+    setMobileNavOpen(false);
+  }, [pathname]);
+
+  React.useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileNavOpen(false);
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [mobileNavOpen]);
 
   // Jakob's law: remember theme + rail like every other app does.
   React.useEffect(() => {
@@ -133,98 +158,192 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const headerMeta = PAGE_TITLES[pathname] ?? PAGE_TITLES["/map"];
+
+  const renderNavLinks = (expanded: boolean, onNavigate?: () => void) => (
+    <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-4" aria-label="Primary">
+      {NAV_GROUPS.map((group) => (
+        <div key={group.title} className="space-y-1">
+          {expanded ? (
+            <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+              {group.title}
+            </p>
+          ) : (
+            <div className="mx-auto mb-2 h-px w-6 bg-border/80" />
+          )}
+          <div className={cn("space-y-1", expanded && "rounded-2xl border border-border/60 bg-muted/40 p-1")}>
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const active =
+                pathname === item.match ||
+                (item.match === "/map" && (pathname === "/" || pathname === "/market"));
+              return (
+                <Link
+                  key={item.label}
+                  href={item.href}
+                  prefetch={true}
+                  target={item.external ? "_blank" : undefined}
+                  onMouseEnter={() => {
+                    if (!item.external) router.prefetch(item.href);
+                  }}
+                  onFocus={() => {
+                    if (!item.external) router.prefetch(item.href);
+                  }}
+                  onClick={onNavigate}
+                  title={expanded ? item.hint : `${item.label} — ${item.hint}`}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "group relative flex h-9 items-center gap-2.5 rounded-xl px-2.5 text-[13px] font-medium",
+                    "transition-all duration-150",
+                    !expanded && "justify-center px-0",
+                    active
+                      ? "border border-border/80 bg-background text-foreground shadow-xs dark:bg-input/30"
+                      : "border border-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground",
+                  )}
+                >
+                  <Icon
+                    className={cn(
+                      "size-4 shrink-0 transition-colors duration-150",
+                      active
+                        ? "text-primary"
+                        : "text-muted-foreground group-hover:text-foreground",
+                    )}
+                  />
+                  {expanded && (
+                    <>
+                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                      {item.badge && (
+                        <span className="rounded-full bg-signal px-1.5 py-0.5 font-mono text-[10px] font-semibold text-signal-foreground tabular-nums">
+                          {item.badge}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </nav>
+  );
+
   return (
     <div className="flex h-svh w-full overflow-hidden bg-background text-foreground">
+      {/* Desktop Sidebar — styled to match /map cards, inspector, and controls */}
       <aside
         className={cn(
-          "sticky top-0 hidden h-svh shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground md:flex",
+          "sticky top-0 hidden h-svh shrink-0 flex-col border-r border-border/80 bg-card/95 text-card-foreground backdrop-blur-md md:flex",
           "transition-[width] duration-[var(--dur-base)] ease-[var(--ease-out)]",
           sidebarOpen ? "w-64" : "w-[72px]",
         )}
       >
         {/* Brand */}
-        <div className="flex h-16 items-center gap-3 px-4">
-          <div className="relative flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sidebar-primary to-[oklch(0.62_0.12_200)] text-sidebar-primary-foreground shadow-[0_1px_0_oklch(1_0_0/0.35)_inset,0_6px_16px_-4px_oklch(0.6_0.12_190/0.6)]">
-            <Radar className="size-5" />
-            <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border-2 border-sidebar bg-signal" />
+        <div
+          className={cn(
+            "flex h-16 shrink-0 items-center gap-3 border-b border-border/80 px-4",
+            !sidebarOpen && "justify-center px-0",
+          )}
+        >
+          <div className="size-9 shrink-0 overflow-hidden rounded-full border border-border/80 bg-background shadow-xs">
+            <img src="/sirilogo.webp" alt="SIRI-DL" className="size-full rounded-full object-cover" />
           </div>
           {sidebarOpen && (
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[15px] font-semibold tracking-tight">SIRI-DL</p>
-              <p className="truncate text-xs text-sidebar-foreground/55">
-                Inteligência viária de Loulé
+              <p className="truncate text-sm font-semibold tracking-tight text-foreground">
+                SIRI-DL
+              </p>
+              <p className="truncate text-[11px] text-muted-foreground">
+                Concelho de Loulé
               </p>
             </div>
           )}
         </div>
 
-        {/* Navigation */}
-        <nav className="flex-1 space-y-5 px-3 pt-3" aria-label="Primary">
-          {NAV_GROUPS.map((group) => (
-            <div key={group.title} className="space-y-1">
-              {sidebarOpen ? (
-                <p className="px-3 pb-1 text-[11px] font-medium uppercase tracking-[0.08em] text-sidebar-foreground/40">
-                  {group.title}
-                </p>
-              ) : (
-                <div className="mx-auto mb-2 h-px w-6 bg-sidebar-border" />
-              )}
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const active =
-                  pathname === item.match ||
-                  (item.match === "/map" && (pathname === "/" || pathname === "/market"));
-                return (
-                  <Link
-                    key={item.label}
-                    href={item.href}
-                    target={item.external ? "_blank" : undefined}
-                    title={sidebarOpen ? undefined : item.label}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "group relative flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium",
-                      "transition-colors duration-[var(--dur-fast)]",
-                      !sidebarOpen && "justify-center px-0",
-                      active
-                        ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                        : "text-sidebar-foreground/70 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
-                    )}
-                  >
-                    {active && (
-                      <span className="absolute left-0 top-1/2 h-5 w-1 -translate-x-3 -translate-y-1/2 rounded-r-full bg-sidebar-primary" />
-                    )}
-                    <Icon
-                      className={cn(
-                        "size-[18px] shrink-0 transition-transform duration-[var(--dur-fast)] ease-[var(--ease-overshoot)] group-hover:scale-110",
-                        active && "text-sidebar-primary",
-                      )}
-                    />
-                    {sidebarOpen && (
-                      <>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate leading-tight">{item.label}</span>
-                          <span className="block truncate text-[11px] font-normal text-sidebar-foreground/45">
-                            {item.hint}
-                          </span>
-                        </span>
-                        {item.badge && (
-                          <span className="rounded-full bg-signal px-2 py-0.5 font-mono text-[11px] font-semibold text-signal-foreground tabular-nums">
-                            {item.badge}
-                          </span>
-                        )}
-                      </>
-                    )}
-                  </Link>
-                );
-              })}
-            </div>
-          ))}
-        </nav>
+        {renderNavLinks(sidebarOpen)}
+
+        <div className="shrink-0 border-t border-border/80 bg-muted/30 p-3">
+          <Button
+            variant="outline"
+            size={sidebarOpen ? "sm" : "icon"}
+            onClick={toggleTheme}
+            aria-label={dark ? "Mudar para tema claro" : "Mudar para tema escuro"}
+            title={dark ? "Tema claro" : "Tema escuro"}
+            className={cn(
+              "overflow-hidden rounded-xl bg-white hover:bg-white/90 dark:bg-input/30 dark:hover:bg-input/50",
+              sidebarOpen ? "w-full justify-start gap-2.5 px-3 text-xs font-medium" : "mx-auto flex",
+            )}
+          >
+            <span
+              key={dark ? "sun" : "moon"}
+              className="inline-flex shrink-0 motion-safe:animate-in motion-safe:spin-in-90 motion-safe:fade-in motion-safe:duration-200"
+            >
+              {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            </span>
+            {sidebarOpen && <span>{dark ? "Tema claro" : "Tema escuro"}</span>}
+          </Button>
+        </div>
       </aside>
 
+      {/* Mobile Slide-Over Navigation Drawer */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 flex md:hidden" role="dialog" aria-modal="true" aria-label="Menu de navegação">
+          <div
+            className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <aside className="relative z-10 flex h-full w-68 max-w-[85vw] flex-col border-r border-border/80 bg-card/95 text-card-foreground shadow-2xl backdrop-blur-md">
+            <div className="flex h-14 items-center justify-between gap-3 border-b border-border/80 px-4">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="size-8 shrink-0 overflow-hidden rounded-full border border-border/80 bg-background shadow-xs">
+                  <img src="/sirilogo.webp" alt="SIRI-DL" className="size-full rounded-full object-cover" />
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold tracking-tight">SIRI-DL</p>
+                  <p className="truncate text-[11px] text-muted-foreground">
+                    Concelho de Loulé
+                  </p>
+                </div>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setMobileNavOpen(false)}
+                aria-label="Fechar menu"
+                className="text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <X className="size-4" />
+              </Button>
+            </div>
+            {renderNavLinks(true, () => setMobileNavOpen(false))}
+            <div className="shrink-0 border-t border-border/80 bg-muted/30 p-3">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={toggleTheme}
+                aria-label={dark ? "Mudar para tema claro" : "Mudar para tema escuro"}
+                className="w-full justify-start gap-2.5 rounded-xl bg-white px-3 text-xs font-medium hover:bg-white/90 dark:bg-input/30 dark:hover:bg-input/50"
+              >
+                {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+                <span>{dark ? "Tema claro" : "Tema escuro"}</span>
+              </Button>
+            </div>
+          </aside>
+        </div>
+      )}
+
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b bg-background/80 px-4 backdrop-blur-xl md:px-6">
-          <div className="flex min-w-0 items-center gap-3">
+        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b bg-background/85 px-3 backdrop-blur-xl sm:px-4 md:h-16 md:gap-3 md:px-6">
+          <div className="flex min-w-0 items-center gap-2 md:gap-3">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="md:hidden"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Abrir menu de navegação"
+            >
+              <Menu className="size-5" />
+            </Button>
             <Button
               variant="ghost"
               size="icon"
@@ -236,34 +355,18 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               {sidebarOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
             </Button>
             <div className="min-w-0">
-              <h1 className="truncate text-base font-semibold tracking-tight">
-                Mapa de estado da via
+              <h1 className="truncate text-sm font-semibold tracking-tight sm:text-base">
+                {headerMeta.title}
               </h1>
               <p className="hidden truncate text-xs text-muted-foreground sm:block">
-                Concelho de Loulé — Deteções YOLOv11s
+                {headerMeta.subtitle}
               </p>
             </div>
           </div>
-
-          <Button
-            variant="outline"
-            size="icon"
-            onClick={toggleTheme}
-            aria-label={dark ? "Mudar para tema claro" : "Mudar para tema escuro"}
-            title={dark ? "Tema claro" : "Tema escuro"}
-            className="overflow-hidden"
-          >
-            <span
-              key={dark ? "sun" : "moon"}
-              className="inline-flex motion-safe:animate-in motion-safe:spin-in-90 motion-safe:fade-in motion-safe:duration-200"
-            >
-              {dark ? <Sun /> : <Moon />}
-            </span>
-          </Button>
         </header>
 
-        <main className="min-h-0 min-w-0 max-w-full flex-1 overflow-y-auto p-0">
-          <div className="enter-rise h-full w-full">{children}</div>
+        <main className="min-h-0 min-w-0 max-w-full flex-1 overflow-x-hidden overflow-y-auto p-0">
+          <div className="h-full w-full">{children}</div>
         </main>
       </div>
     </div>

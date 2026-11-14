@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import type { AnomalyMapProps } from "./anomaly-map-inner";
 
-export type { AnomalyMapProps, MapTool, RoadMarkerPin } from "./anomaly-map-inner";
+export type { AnomalyMapProps, MapPatrolRoute, MapTool, RoadMarkerPin } from "./anomaly-map-inner";
 
 export const AnomalyMap = dynamic<AnomalyMapProps>(
   () => import("./anomaly-map-inner").then((mod) => mod.AnomalyMapInner),

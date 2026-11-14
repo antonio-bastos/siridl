@@ -18,10 +18,6 @@ export async function compressImageAspectFit(
     const { width, height } = bitmap;
     const longest = Math.max(width, height);
 
-    if (longest <= maxDim && file.size <= 1_500_000) {
-      return file;
-    }
-
     const scale = longest > maxDim ? maxDim / longest : 1;
     const targetW = Math.max(1, Math.round(width * scale));
     const targetH = Math.max(1, Math.round(height * scale));

@@ -126,6 +126,7 @@ def _build_sigv4_headers(
 
     req_headers: dict[str, str] = {
         "Host": host,
+        "User-Agent": "siri-dl-backend/1.0",
         "x-amz-date": amz_date,
         "x-amz-content-sha256": payload_hash,
         "Authorization": (

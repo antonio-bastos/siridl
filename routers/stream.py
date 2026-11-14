@@ -32,9 +32,9 @@ from spatial_vision import (
 
 router = APIRouter(prefix="/api/v1/stream", tags=["stream"])
 
-STREAM_CONFIDENCE_THRESHOLD = 0.35
-PERSIST_CONFIDENCE_THRESHOLD = 0.45
-TRACK_IDLE_EXPIRY_SECONDS = 2.0
+STREAM_CONFIDENCE_THRESHOLD = 0.25
+PERSIST_CONFIDENCE_THRESHOLD = 0.25
+TRACK_IDLE_EXPIRY_SECONDS = 1.0
 
 _STREAM_DEDUPLICATORS: dict[str, TrackDeduplicator] = {}
 _STREAM_LOCK = Lock()
@@ -80,6 +80,7 @@ def _persist_track_cluster(device_id: str, cluster: dict[str, Any]) -> dict[str,
         sharpness_score=float(cluster["sharpness"]),
         frames_tracked=int(cluster["frames_seen"]),
         asset_meta=stored_img.get("asset_meta"),
+        deduplicate=False,
     )
 
 
@@ -165,11 +166,9 @@ async def detect_stream_frame(
             x1, y1, x2, y2 = [float(v) for v in coords]
             bbox = {"x1": x1, "y1": y1, "x2": x2, "y2": y2}
             area_pct = ((x2 - x1) * (y2 - y1) / frame_area) * 100.0
-            area_cm2 = HomographyAreaEstimator.estimate_bbox_area_cm2(
-                bbox, width, height, area_pct
-            )
+            area_cm2 = 0.0
             sharpness = compute_roi_sharpness(frame_bgr, bbox)
-            base_severity = severity_from_area_cm2(area_cm2, area_pct)
+            base_severity = severity_from_area_cm2(0.0, area_pct)
             boost_info = apply_spatial_priority_boost(
                 base_severity, snapped_lat, snapped_lng, cur=None
             )

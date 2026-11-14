@@ -14,6 +14,32 @@ export function pointInRing(lat: number, lng: number, ring: [number, number][]):
   return inside;
 }
 
+export const LOULE_PARISH_NAMES: string[] = Object.keys(LOULE_PARISH_POLYGONS).sort((a, b) =>
+  a.localeCompare(b, "pt"),
+);
+
+const PARISH_ALIASES: Record<string, string> = {
+  "são clemente": "Loulé (São Clemente)",
+  "sao clemente": "Loulé (São Clemente)",
+  "são sebastião": "Loulé (São Sebastião)",
+  "sao sebastiao": "Loulé (São Sebastião)",
+  "loulé": "Loulé (São Clemente)",
+  loule: "Loulé (São Clemente)",
+  vilamoura: "Quarteira",
+  querenca: "Querença",
+  tor: "Tôr",
+};
+
+export function normalizeLouleParish(raw?: string | null): string {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return "Loulé (São Clemente)";
+  if (LOULE_PARISH_POLYGONS[trimmed]) return trimmed;
+  const lower = trimmed.toLowerCase();
+  if (PARISH_ALIASES[lower]) return PARISH_ALIASES[lower];
+  const exactInsensitive = LOULE_PARISH_NAMES.find((p) => p.toLowerCase() === lower);
+  return exactInsensitive ?? trimmed;
+}
+
 export function findLouleParishForPoint(lat: number, lng: number): string | null {
   for (const [name, polys] of Object.entries(LOULE_PARISH_POLYGONS)) {
     for (const ring of polys) {

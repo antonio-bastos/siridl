@@ -6,6 +6,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { PieCenter, PieChart, PieTicks, type PieData } from "@/components/ui/pie-chart";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Alert, AlertDescription, AlertTitle } from "@/components/reui/alert";
 import { useLatestCallback } from "@/hooks/use-latest-callback";
@@ -236,11 +237,22 @@ export const SeveritySpectrum: React.FC<{
 
   const hovered = hoveredId !== null ? points.find((p) => p.id === hoveredId) : undefined;
   const totalCount = SEVERITY_BANDS.reduce((sum, b) => sum + counts[b], 0) || 1;
+  const [hoveredBandIdx, setHoveredBandIdx] = React.useState<number | null>(null);
+
+  const pieData = React.useMemo<PieData[]>(
+    () =>
+      SEVERITY_BANDS.map((band) => ({
+        label: SEVERITY_SHORT[band],
+        value: counts[band],
+        color: SEVERITY_COLOR_VAR[band],
+      })),
+    [counts],
+  );
 
   return (
     <div className="select-none rounded-2xl border border-border/80 bg-card/80 p-3.5 elev-1">
       {/* Header */}
-      <div className="mb-3 flex items-center justify-between gap-2">
+      <div className="mb-2 flex items-center justify-between gap-2">
         <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
           Distribuição da Gravidade
         </span>
@@ -255,133 +267,38 @@ export const SeveritySpectrum: React.FC<{
         )}
       </div>
 
-      {/* Proportional Segmented Share Bar */}
-      <div
-        className="mb-3.5 flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-muted p-0.5"
-        aria-label="Barra de distribuição da gravidade"
-      >
-        {SEVERITY_BANDS.map((band) => {
-          const pct = (counts[band] / totalCount) * 100;
-          if (pct <= 0) return null;
-          return (
-            <div
-              key={band}
-              style={{ width: `${pct}%`, background: SEVERITY_COLOR_VAR[band] }}
-              title={`${SEVERITY_SHORT[band]}: ${counts[band]} (${Math.round(pct)}%)`}
-              className="h-full rounded-full transition-[width] duration-[var(--dur-base)] ease-[var(--ease-out)]"
-            />
-          );
-        })}
-      </div>
-
-      {/* KDE Density Curve */}
-      <div className="relative h-16">
-        <svg viewBox={`0 0 ${VB_W} ${CURVE_BOTTOM}`} preserveAspectRatio="none" className="h-full w-full overflow-visible">
-          <defs>
-            {bands.map(({ severity, from, to }) => (
-              <React.Fragment key={severity}>
-                <clipPath id={`${id}-clip-${severity}`}>
-                  <rect
-                    x={(from / 100) * VB_W}
-                    y={0}
-                    width={Math.max(0, ((to - from) / 100) * VB_W)}
-                    height={CURVE_BOTTOM}
-                  />
-                </clipPath>
-                <linearGradient id={`${id}-grad-${severity}`} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={SEVERITY_COLOR_VAR[severity]} stopOpacity={0.32} />
-                  <stop offset="100%" stopColor={SEVERITY_COLOR_VAR[severity]} stopOpacity={0.04} />
-                </linearGradient>
-              </React.Fragment>
-            ))}
-          </defs>
-
-          {bands.map(({ severity }, i) => (
-            <g key={severity} clipPath={`url(#${id}-clip-${severity})`}>
-              <motion.path
-                d={areaPath}
-                fill={`url(#${id}-grad-${severity})`}
-                initial={reducedMotion ? false : { opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ duration: 0.25, delay: 0.04 + i * 0.04, ease: EASE }}
-              />
-              <motion.path
-                d={linePath}
-                fill="none"
-                stroke={SEVERITY_COLOR_VAR[severity]}
-                strokeWidth={2}
-                vectorEffect="non-scaling-stroke"
-                initial={reducedMotion ? false : { pathLength: 0 }}
-                animate={{ pathLength: 1 }}
-                transition={{ duration: 0.28, ease: EASE }}
-              />
-            </g>
-          ))}
-
-          {[p25Pct, p75Pct].map((pct) => (
-            <line
-              key={pct}
-              x1={(pct / 100) * VB_W}
-              x2={(pct / 100) * VB_W}
-              y1={CURVE_TOP + 6}
-              y2={CURVE_BOTTOM}
-              stroke="var(--border)"
-              strokeDasharray="2 2"
-              vectorEffect="non-scaling-stroke"
-            />
-          ))}
-        </svg>
-
-        <div
-          className="pointer-events-none absolute inset-y-0 w-[1.5px] -translate-x-1/2 bg-foreground/70"
-          style={{ left: `${medPct}%` }}
+      {/* Radial PieTicks Ring Chart */}
+      <div className="flex items-center justify-center py-2">
+        <PieChart
+          data={pieData}
+          size={208}
+          innerRadius={68}
+          hoveredIndex={hoveredBandIdx}
+          onHoverChange={setHoveredBandIdx}
         >
-          <span className="absolute -top-0.5 left-1/2 -translate-x-1/2 rounded-md bg-foreground px-1.5 py-0.5 text-[9px] leading-none font-semibold whitespace-nowrap text-background tabular-nums shadow-xs">
-            mediana {(q.median / 100).toFixed(2)}%
-          </span>
-        </div>
-
-        {highlight && markerPct !== undefined && (
-          <div
-            className="pointer-events-none absolute inset-y-0 w-[2px] -translate-x-1/2"
-            style={{ left: `${markerPct}%`, background: SEVERITY_COLOR_VAR[highlight.severity] }}
-          >
-            {highlight.label && (
-              <span
-                className="absolute bottom-0.5 left-1/2 -translate-x-1/2 rounded-md px-1.5 py-0.5 text-[9px] leading-none font-semibold whitespace-nowrap text-white tabular-nums shadow-xs"
-                style={{ background: SEVERITY_COLOR_VAR[highlight.severity] }}
-              >
-                {highlight.label}
-              </span>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Tick rail */}
-      <div className="relative h-4 border-t border-border/70">
-        {points.map((p) => (
-          <SpectrumTick
-            key={p.id}
-            row={p}
-            leftPct={xPct(p.severity_index)}
-            hot={p.id === hoveredId}
-            onHover={hover}
-            onOpen={openAnomaly}
-          />
-        ))}
+          <PieTicks hoverEffect="tick" count={72} strokeWidth={2.5} sliceGap={1} />
+          <PieCenter defaultLabel="Anomalias" valueDisplay="value" />
+        </PieChart>
       </div>
 
       {/* 3 Tier Summary Cards */}
-      <div className="mt-2.5 grid grid-cols-3 gap-2">
-        {SEVERITY_BANDS.map((band) => {
+      <div className="mt-2 grid grid-cols-3 gap-2">
+        {SEVERITY_BANDS.map((band, idx) => {
           const count = counts[band];
           const pct = Math.round((count / totalCount) * 100);
+          const active = hoveredBandIdx === idx;
           return (
             <div
               key={band}
               title={SEVERITY_HINT[band]}
-              className="flex flex-col gap-0.5 rounded-xl border border-border/70 bg-background/70 px-2.5 py-2"
+              onMouseEnter={() => setHoveredBandIdx(idx)}
+              onMouseLeave={() => setHoveredBandIdx(null)}
+              className={cn(
+                "flex cursor-pointer flex-col gap-0.5 rounded-xl border px-2.5 py-2 transition-colors",
+                active
+                  ? "border-border bg-accent/60"
+                  : "border-border/70 bg-background/70 hover:bg-muted/50",
+              )}
             >
               <div className="flex items-center gap-1.5">
                 <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: SEVERITY_COLOR_VAR[band] }} />
