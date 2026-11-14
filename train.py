@@ -43,23 +43,31 @@ def parse_args() -> argparse.Namespace:
     g_model.add_argument("--resume", type=Path, default=None, help="Path to last.pt to resume")
 
     g_train = p.add_argument_group("training")
-    g_train.add_argument("--epochs", type=int, default=100)
+    g_train.add_argument("--epochs", type=int, default=150)
     g_train.add_argument("--imgsz", type=int, default=1280, help="Image resolution (640 or 1280)")
-    g_train.add_argument("--batch", type=int, default=8, help="Batch size (8 is safe for 1280px on 16GB VRAM; use 16 for 640px)")
+    g_train.add_argument("--batch", type=int, default=6, help="Batch size (6 is safe for 1280px + multi-scale on 16GB VRAM)")
     g_train.add_argument("--device", default="0", help="CUDA device index (e.g. 0) or 'cpu'")
     g_train.add_argument("--workers", type=int, default=4, help="DataLoader workers (4 recommended for Windows)")
-    g_train.add_argument("--patience", type=int, default=30, help="Early stopping patience in epochs")
+    g_train.add_argument("--patience", type=int, default=40, help="Early stopping patience in epochs")
     g_train.add_argument("--seed", type=int, default=42)
     g_train.add_argument("--cache", default="False", choices=["False", "disk", "ram"],
                          help="Dataset caching (use 'False' or 'disk' to prevent Windows paging)")
+    g_train.add_argument("--optimizer", default="AdamW", help="Optimizer (AdamW, SGD, MuSGD, auto)")
+    g_train.add_argument("--lr0", type=float, default=0.001, help="Initial learning rate")
+    g_train.add_argument("--lrf", type=float, default=0.01, help="Final learning rate fraction (lr0 * lrf)")
+    g_train.add_argument("--warmup-epochs", type=float, default=5.0, help="Warmup epochs")
+    g_train.add_argument("--weight-decay", type=float, default=0.0005, help="Optimizer weight decay")
     g_train.add_argument("--cos-lr", action="store_true", default=True, help="Cosine learning rate decay")
-    g_train.add_argument("--close-mosaic", type=int, default=10, help="Disable mosaic for the final N epochs")
+    g_train.add_argument("--close-mosaic", type=int, default=15, help="Disable mosaic for the final N epochs")
     g_train.add_argument("--save-period", type=int, default=-1, help="Save weights every N epochs (-1 = disabled)")
 
     g_aug = p.add_argument_group("road-specific augmentations")
     g_aug.add_argument("--scale", type=float, default=0.8, help="Scale jitter (+/- 80%% to catch small and huge potholes)")
+    g_aug.add_argument("--multi-scale", type=float, default=0.25, help="Multi-scale training jitter (0.25 = +/- 25%% imgsz)")
     g_aug.add_argument("--mixup", type=float, default=0.1, help="MixUp probability for blending asphalt textures")
+    g_aug.add_argument("--copy-paste", type=float, default=0.15, help="Copy-paste augmentation probability for small potholes")
     g_aug.add_argument("--mosaic", type=float, default=1.0, help="Mosaic augmentation probability")
+    g_aug.add_argument("--erasing", type=float, default=0.25, help="Random erasing probability (lowered to protect small potholes)")
 
     g_eval = p.add_argument_group("evaluation / export")
     g_eval.add_argument("--eval-split", default="test", choices=["test", "val"])
@@ -134,8 +142,10 @@ def show_configuration(args: argparse.Namespace, cfg: dict) -> None:
         "Batch size": args.batch,
         "Device / Workers": f"{args.device} / {args.workers}",
         "Cache mode": str(args.cache),
-        "Scale jitter / MixUp": f"{args.scale} / {args.mixup}",
-        "Cosine LR / Close mosaic": f"{args.cos_lr} / last {args.close_mosaic} epochs",
+        "Optimizer / LR0": f"{args.optimizer} / {args.lr0} (cos={args.cos_lr})",
+        "Multi-scale / Scale": f"{args.multi_scale} / {args.scale}",
+        "MixUp / Copy-Paste": f"{args.mixup} / {args.copy_paste}",
+        "Close mosaic / Erasing": f"last {args.close_mosaic} ep / {args.erasing}",
         "Seed": args.seed,
         "Eval split": args.eval_split,
         "Run output": str(args.project / args.name),
@@ -325,21 +335,39 @@ def main() -> None:
                 patience=args.patience,
                 seed=args.seed,
                 deterministic=False,       # Enables cuDNN auto-tuner for max speed on RTX 4060 Ti
+                amp=True,                  # Mixed-precision FP16 training
                 cache=args.cache,
+                optimizer=args.optimizer,
+                lr0=args.lr0,
+                lrf=args.lrf,
+                warmup_epochs=args.warmup_epochs,
+                weight_decay=args.weight_decay,
                 cos_lr=args.cos_lr,
                 close_mosaic=args.close_mosaic,
                 save_period=args.save_period,
                 project=str(args.project),
                 name=args.name,
                 exist_ok=False,
+                # Loss weights tuned for single-class road defect precision:
+                box=7.5,
+                cls=0.6,
+                dfl=1.5,
                 # Road detection augmentations:
                 scale=args.scale,          # Broad scale variation for near/far potholes
+                multi_scale=args.multi_scale,  # Multi-resolution batch jitter (+/- 25% imgsz)
                 mixup=args.mixup,          # Blends asphalt patches and puddles
+                copy_paste=args.copy_paste,  # Pastes potholes onto varied road backgrounds
                 mosaic=args.mosaic,
+                erasing=args.erasing,      # Mild occlusion without wiping small potholes
                 fliplr=0.5,
                 flipud=0.0,                # Roads are never upside down
-                degrees=3.0,               # Mild camera vibration
-                perspective=0.0005,        # Road perspective distortion
+                hsv_h=0.015,
+                hsv_s=0.6,
+                hsv_v=0.45,                # Harsh sun / shadow / wet asphalt robustness
+                degrees=5.0,               # Camera mount & vibration tilt
+                translate=0.15,
+                shear=2.0,
+                perspective=0.0007,        # Road perspective distortion
             )
     except KeyboardInterrupt:
         trainer = getattr(model, "trainer", None)

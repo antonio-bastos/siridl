@@ -32,6 +32,11 @@ export const metadata: Metadata = {
   ],
   authors: [{ name: "SIRI-DL · Município de Loulé" }],
   creator: "SIRI-DL",
+  icons: {
+    icon: [{ url: "/sirilogo.webp", type: "image/webp" }],
+    shortcut: "/sirilogo.webp",
+    apple: "/sirilogo.webp",
+  },
   openGraph: {
     type: "website",
     locale: "pt_PT",
