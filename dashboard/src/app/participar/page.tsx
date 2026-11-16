@@ -34,9 +34,10 @@ interface NearbySensitivePoi {
 }
 
 interface PhotoValidationResponse {
-  status: "accepted" | "rejected_by_ai" | "rejected_by_quality_gate";
+  status: "accepted" | "rejected_by_ai" | "rejected_by_quality_gate" | "error";
   reason?: string | null;
   message: string;
+  detail?: string;
   anomaly_id?: string;
   anomaly_type?: string;
   confidence?: number;
@@ -203,6 +204,15 @@ export default function ParticiparPage() {
       });
 
       const payload: PhotoValidationResponse = await response.json();
+      if (!response.ok || payload.status === "error") {
+        const errorMsg =
+          payload.message || payload.detail || "Não foi possível submeter a participação.";
+        setPhotoResult({ status: "error", message: errorMsg });
+        setPhotoStage("done");
+        toast.error(errorMsg);
+        return;
+      }
+
       setPhotoResult(payload);
       setPhotoStage("done");
 
@@ -558,6 +568,20 @@ export default function ParticiparPage() {
                           </span>
                         </div>
                       )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {photoResult && photoResult.status === "error" && (
+                <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+                  <div className="flex items-start gap-2.5">
+                    <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+                    <div className="space-y-1">
+                      <p className="font-semibold">Erro ao submeter participação</p>
+                      <p className="text-xs leading-relaxed text-rose-800">
+                        {photoResult.message}
+                      </p>
                     </div>
                   </div>
                 </div>

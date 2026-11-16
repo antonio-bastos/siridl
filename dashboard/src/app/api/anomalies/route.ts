@@ -109,6 +109,7 @@ export async function POST(req: NextRequest) {
       patrol_unit: String(body.viatura || "Registo Manual (Obras Públicas)"),
       lat: Number(body.lat),
       lng: Number(body.lng),
+      image_url: typeof body.imagemUrl === "string" ? body.imagemUrl : (typeof body.image_url === "string" ? body.image_url : null),
       bbox: body.bbox,
     });
     return NextResponse.json({ status: "ok", entrada: mapDbToEntrada(created) }, { status: 201 });

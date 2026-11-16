@@ -43,12 +43,12 @@ def parse_args() -> argparse.Namespace:
     g_model.add_argument("--resume", type=Path, default=None, help="Path to last.pt to resume")
 
     g_train = p.add_argument_group("training")
-    g_train.add_argument("--epochs", type=int, default=150)
+    g_train.add_argument("--epochs", type=int, default=100)
     g_train.add_argument("--imgsz", type=int, default=1280, help="Image resolution (640 or 1280)")
     g_train.add_argument("--batch", type=int, default=6, help="Batch size (6 is safe for 1280px + multi-scale on 16GB VRAM)")
     g_train.add_argument("--device", default="0", help="CUDA device index (e.g. 0) or 'cpu'")
     g_train.add_argument("--workers", type=int, default=4, help="DataLoader workers (4 recommended for Windows)")
-    g_train.add_argument("--patience", type=int, default=40, help="Early stopping patience in epochs")
+    g_train.add_argument("--patience", type=int, default=0, help="Early stopping patience in epochs (0 disables early stopping)")
     g_train.add_argument("--seed", type=int, default=42)
     g_train.add_argument("--cache", default="False", choices=["False", "disk", "ram"],
                          help="Dataset caching (use 'False' or 'disk' to prevent Windows paging)")
@@ -63,11 +63,11 @@ def parse_args() -> argparse.Namespace:
 
     g_aug = p.add_argument_group("road-specific augmentations")
     g_aug.add_argument("--scale", type=float, default=0.8, help="Scale jitter (+/- 80%% to catch small and huge potholes)")
-    g_aug.add_argument("--multi-scale", type=float, default=0.25, help="Multi-scale training jitter (0.25 = +/- 25%% imgsz)")
-    g_aug.add_argument("--mixup", type=float, default=0.1, help="MixUp probability for blending asphalt textures")
+    g_aug.add_argument("--multi-scale", type=float, default=0.1, help="Multi-scale training jitter (0.1 = +/- 10%% imgsz)")
+    g_aug.add_argument("--mixup", type=float, default=0.0, help="MixUp probability (0.0 preserves shallow pothole contrast)")
     g_aug.add_argument("--copy-paste", type=float, default=0.15, help="Copy-paste augmentation probability for small potholes")
     g_aug.add_argument("--mosaic", type=float, default=1.0, help="Mosaic augmentation probability")
-    g_aug.add_argument("--erasing", type=float, default=0.25, help="Random erasing probability (lowered to protect small potholes)")
+    g_aug.add_argument("--erasing", type=float, default=0.0, help="Random erasing probability (0.0 protects small potholes)")
 
     g_eval = p.add_argument_group("evaluation / export")
     g_eval.add_argument("--eval-split", default="test", choices=["test", "val"])

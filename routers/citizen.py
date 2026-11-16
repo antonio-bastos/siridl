@@ -72,19 +72,35 @@ _JOBS_LOCK = Lock()
 
 def _get_predictor() -> PotholePredictor:
     model_path = resolve_model(None)
-    predictor, _ = PersistentModelManager.get_predictor(
-        model_path=model_path,
-        device="0",
-        imgsz=1280,
-        conf=0.20,
-        iou=0.70,
-        max_det=300,
-        precision="auto",
-        batch_size=1,
-        tta=False,
-        warmup=True,
-    )
-    return predictor
+    try:
+        predictor, _ = PersistentModelManager.get_predictor(
+            model_path=model_path,
+            device="0",
+            imgsz=1280,
+            conf=0.20,
+            iou=0.70,
+            max_det=300,
+            precision="auto",
+            batch_size=1,
+            tta=False,
+            warmup=True,
+        )
+        return predictor
+    except RuntimeError:
+        # Fall back to CPU if GPU memory is exhausted (e.g. during active model training)
+        predictor, _ = PersistentModelManager.get_predictor(
+            model_path=model_path,
+            device="cpu",
+            imgsz=1280,
+            conf=0.20,
+            iou=0.70,
+            max_det=300,
+            precision="FP32",
+            batch_size=1,
+            tta=False,
+            warmup=False,
+        )
+        return predictor
 
 
 def _severity_from_coverage(coverage_pct: float) -> str:
@@ -860,7 +876,7 @@ async def report_photo(
         "raw_lng": persisted.get("raw_lng", lng),
         "lat": persisted["lat"],
         "lng": persisted["lng"],
-        "image_url": f"/uploads/citizen/{photo_filename}",
+        "image_url": str(stored_img["image_url"]),
         "detections_count": len(detections),
     }
 

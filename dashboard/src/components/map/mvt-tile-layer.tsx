@@ -160,6 +160,9 @@ export const MvtTileLayer: React.FC<{ enabled: boolean }> = ({ enabled }) => {
   React.useEffect(() => {
     if (!enabled) return;
 
+    const activeControllers = new Set<AbortController>();
+    let disposed = false;
+
     const Grid = L.GridLayer.extend({
       createTile(coords: L.Coords, done: L.DoneCallback) {
         const tile = document.createElement("canvas");
@@ -167,7 +170,13 @@ export const MvtTileLayer: React.FC<{ enabled: boolean }> = ({ enabled }) => {
         tile.width = size.x;
         tile.height = size.y;
 
+        if (disposed) {
+          done(undefined, tile);
+          return tile;
+        }
+
         const controller = new AbortController();
+        activeControllers.add(controller);
         fetch(`/api/tiles/anomalies/${coords.z}/${coords.x}/${coords.y}.pbf`, {
           signal: controller.signal,
         })
@@ -197,6 +206,9 @@ export const MvtTileLayer: React.FC<{ enabled: boolean }> = ({ enabled }) => {
           })
           .catch(() => {
             done(undefined, tile);
+          })
+          .finally(() => {
+            activeControllers.delete(controller);
           });
 
         return tile;
@@ -209,6 +221,11 @@ export const MvtTileLayer: React.FC<{ enabled: boolean }> = ({ enabled }) => {
     });
     layer.addTo(map);
     return () => {
+      disposed = true;
+      for (const controller of activeControllers) {
+        controller.abort();
+      }
+      activeControllers.clear();
       map.removeLayer(layer);
     };
   }, [enabled, map]);

@@ -17,7 +17,7 @@ export async function GET(
       `${BACKEND_URL}/api/v1/tiles/anomalies/${encodeURIComponent(z)}/${encodeURIComponent(x)}/${encodeURIComponent(cleanY)}.pbf`,
       {
         method: "GET",
-        signal: AbortSignal.timeout(5_000),
+        signal: AbortSignal.timeout(1_200),
       },
     );
 

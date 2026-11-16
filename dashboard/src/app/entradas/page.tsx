@@ -357,6 +357,18 @@ export default function EntradasPage() {
       });
       const yoloPayload = await yoloRes.json();
 
+      if (!yoloRes.ok || yoloPayload?.status === "error") {
+        const msg =
+          typeof yoloPayload?.message === "string"
+            ? yoloPayload.message
+            : typeof yoloPayload?.detail === "string"
+              ? yoloPayload.detail
+              : "Não foi possível validar/submeter a fotografia no servidor.";
+        setManualAiError(msg);
+        toast.error(msg);
+        return;
+      }
+
       if (
         yoloPayload?.status === "rejected_by_ai" ||
         yoloPayload?.status === "rejected_by_quality_gate"
@@ -370,49 +382,16 @@ export default function EntradasPage() {
         return;
       }
 
-      if (yoloPayload?.status === "accepted" && yoloPayload?.mode !== "demo_fallback") {
+      if (yoloPayload?.status === "accepted") {
         await refreshEntries();
         toast.success(
           `Anomalia validada por YOLOv11 e registada (#${yoloPayload.anomaly_id ?? "novo"})`,
         );
       } else {
-        // Fallback persistence when FastAPI backend is offline
-        const depthCm = Math.min(35, Math.max(0.5, Number(newProfundidade) || 4.5));
-        const estimatedAreaCm2 = Math.round(depthCm * 380);
-        const cob = Math.min(8, Math.max(0.4, Number((estimatedAreaCm2 / 1400).toFixed(2))));
-        const nextNum = 101 + entries.length;
-        const candidate: EntradaAnomalia = {
-          id: `ANM-${nextNum}-${Date.now().toString().slice(-3)}`,
-          tipo: newTipo,
-          confianca: typeof yoloPayload?.confidence === "number" ? yoloPayload.confidence : 1.0,
-          rua: newRua.trim(),
-          freguesia: newFreguesia,
-          classificacaoVia: newVia,
-          coberturaPct: cob,
-          profundidadeCm: depthCm,
-          areaEstimadaM2: Number((estimatedAreaCm2 / 10_000).toFixed(2)),
-          areaEstimadaCm2: estimatedAreaCm2,
-          estado: "Pendente",
-          ultimaDetecaoIso: new Date().toISOString(),
-          ultimaDetecaoLabel: "Agora",
-          recorrencia: 1,
-          lat: Number.isFinite(newLat) ? newLat : 37.0715,
-          lng: Number.isFinite(newLng) ? newLng : -8.1025,
-          viatura: "Registo Manual (Obras Públicas)",
-          imagemUrl: "/api/media/assets/reference.jpg",
-          thumbPosition: "50% 50%",
-          bbox: { xPct: 35, yPct: 45, wPct: 30, hPct: 22, className: "manual" },
-          notas: obs || undefined,
-        };
-        const res = await fetch("/api/anomalies", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(candidate),
-        });
-        const data = await res.json();
-        const saved: EntradaAnomalia = res.ok && data?.entrada ? data.entrada : candidate;
-        setEntries((prev) => [saved, ...prev]);
-        toast.success(`Registo #${saved.id} guardado no Supabase`);
+        const msg = "Resposta inesperada do servidor de validação.";
+        setManualAiError(msg);
+        toast.error(msg);
+        return;
       }
 
       setManualOpen(false);
