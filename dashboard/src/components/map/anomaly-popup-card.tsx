@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ImageOff, Radar } from "lucide-react";
+import { ArrowUpRight, ImageOff, Radar } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/reui/badge";
 import type { YoloBoundingBox } from "@/models/road-anomalies";
@@ -98,8 +98,13 @@ export const AnomalyPopupCard: React.FC<AnomalyPopupCardProps> = ({
       : null;
 
   return (
-    <div className={cn("w-64 overflow-hidden text-left font-sans text-popover-foreground", className)}>
-      <div className="relative aspect-[16/10] w-full overflow-hidden bg-muted">
+    <div
+      className={cn(
+        "w-[min(84vw,17rem)] max-h-[min(68dvh,26rem)] overflow-x-hidden overflow-y-auto scroll-thin text-left font-sans text-popover-foreground sm:w-[17.5rem]",
+        className,
+      )}
+    >
+      <div className="relative h-32 w-full overflow-hidden bg-muted sm:h-36">
         {src ? (
           <>
             <img
@@ -158,10 +163,14 @@ export const AnomalyPopupCard: React.FC<AnomalyPopupCardProps> = ({
         )}
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-black/45 to-transparent"
+          className="pointer-events-none absolute inset-x-0 top-0 h-10 bg-gradient-to-b from-black/45 to-transparent"
+        />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/55 to-transparent"
         />
         {(badge || (detections && detections.length > 0)) && (
-          <div className="absolute top-2 left-2 flex flex-col items-start gap-1.5">
+          <div className="absolute top-2 left-2 flex flex-wrap items-center gap-1.5 pr-8">
             {badge && (
               <span>
                 {React.isValidElement(badge) ? (
@@ -187,7 +196,7 @@ export const AnomalyPopupCard: React.FC<AnomalyPopupCardProps> = ({
                   e.stopPropagation();
                   setShowBoxes((v) => !v);
                 }}
-                className="cursor-pointer rounded bg-black/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white backdrop-blur-xs transition-colors hover:bg-black/90"
+                className="cursor-pointer rounded-md bg-black/65 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white backdrop-blur-xs transition-colors hover:bg-black/85"
                 title="Alternar caixas delimitadoras YOLOv11"
               >
                 {showBoxes
@@ -197,35 +206,40 @@ export const AnomalyPopupCard: React.FC<AnomalyPopupCardProps> = ({
             )}
           </div>
         )}
+        {reference && (
+          <span
+            className={cn(
+              "absolute bottom-2 left-2 rounded-md bg-black/65 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wide text-white uppercase backdrop-blur-xs",
+              referenceClassName,
+            )}
+          >
+            {reference}
+          </span>
+        )}
       </div>
 
-      <div className="p-3">
-        <div className="flex items-center gap-1.5">
-          {reference && (
-            <Badge
-              variant="outline"
-              size="xs"
-              className={cn("font-mono tracking-wide uppercase", referenceClassName)}
-            >
-              {reference}
-            </Badge>
+      <div className="space-y-2 p-2.5 sm:p-3">
+        <div>
+          <p className="line-clamp-2 text-[13px] leading-snug font-semibold text-foreground">{title}</p>
+          {displayLocation && (
+            <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{displayLocation}</p>
           )}
-          <p className="min-w-0 flex-1 truncate text-xs leading-snug font-semibold">{title}</p>
         </div>
-        {displayLocation && <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{displayLocation}</p>}
 
-        {(coverage || aside) && (
-          <div className="mt-2 flex items-baseline justify-between gap-2 border-t border-border/60 pt-2">
-            {coverage ? <span className="text-sm font-bold tracking-tight tabular-nums">{coverage}</span> : <span />}
-            {aside && <span className="text-[11px] font-medium text-muted-foreground tabular-nums">{aside}</span>}
+        {(displayFacts || coverage || aside) && (
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg bg-muted/55 px-2.5 py-1.5 text-[11px] text-muted-foreground tabular-nums">
+            <span className="truncate font-medium text-foreground/85">
+              {displayFacts || coverage}
+            </span>
+            {(aside || (displayFacts && coverage)) && (
+              <span className="shrink-0 font-semibold text-foreground/75">
+                {aside || coverage}
+              </span>
+            )}
           </div>
         )}
 
-        {displayFacts && (
-          <p className="mt-1 truncate text-[11px] text-muted-foreground tabular-nums">{displayFacts}</p>
-        )}
-
-        {note && <p className="mt-1.5 truncate text-[11px] text-muted-foreground">{note}</p>}
+        {note && <p className="truncate text-[11px] text-muted-foreground">{note}</p>}
 
         {action &&
           (React.isValidElement(action) ? (
@@ -234,9 +248,10 @@ export const AnomalyPopupCard: React.FC<AnomalyPopupCardProps> = ({
             <button
               type="button"
               onClick={(action as { onClick: () => void }).onClick}
-              className="mt-3 flex h-10 w-full cursor-pointer items-center justify-center rounded-lg bg-primary px-2.5 text-xs font-medium text-primary-foreground transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-primary/90 motion-safe:active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+              className="flex h-8.5 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-primary/90 motion-safe:active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
             >
-              {(action as { label: string }).label}
+              <span>{(action as { label: string }).label}</span>
+              <ArrowUpRight className="size-3.5" aria-hidden />
             </button>
           ) : null)}
       </div>

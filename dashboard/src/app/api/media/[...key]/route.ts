@@ -47,5 +47,29 @@ export async function GET(
       // Try next local candidate
     }
   }
+  // Demo fallback: serve one of the local road reference photos instead of 404
+  const fallbackName =
+    objectKey.split("").reduce((acc, ch) => acc + ch.charCodeAt(0), 0) % 2 === 0
+      ? "reference.jpg"
+      : "demo_reference.jpg";
+  for (const fallbackPath of [
+    path.join(process.cwd(), "public", "assets", fallbackName),
+    path.join(process.cwd(), "public", "assets", "reference.jpg"),
+  ]) {
+    try {
+      const bytes = await fs.readFile(fallbackPath);
+      return new NextResponse(bytes, {
+        status: 200,
+        headers: {
+          "Content-Type": "image/jpeg",
+          "Cache-Control": "public, max-age=3600",
+          "X-Storage-Provider": "demo-dummy-fallback",
+        },
+      });
+    } catch {
+      // Try next fallback
+    }
+  }
+
   return NextResponse.json({ detail: "Objeto não encontrado." }, { status: 404 });
 }

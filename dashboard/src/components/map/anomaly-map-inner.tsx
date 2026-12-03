@@ -54,8 +54,8 @@ export interface RoadMarkerPin {
 export interface MapPatrolRoute {
   route_code: string;
   device_id?: string;
-  started_at: string;
-  ended_at?: string | null;
+  iniciada_em: string;
+  terminada_em?: string | null;
   status?: string;
   distance_m: number;
   anomalies_count: number;
@@ -439,6 +439,8 @@ const AnomalyPinLayer: React.FC<{
               className="map-card-tip"
               closeButton
               autoPan
+              autoPanPaddingTopLeft={[16, 76]}
+              autoPanPaddingBottomRight={[16, 24]}
             >
               <AnomalyPopupCard {...cardProps} />
             </Popup>
@@ -641,7 +643,7 @@ export const AnomalyMapInner: React.FC<AnomalyMapProps> = ({
         {routes.map((route) => {
           if (!route.points || route.points.length === 0) return null;
           const isSelected = selectedRouteCode === route.route_code;
-          const dt = new Date(route.started_at).toLocaleString("pt-PT", {
+          const dt = new Date(route.iniciada_em).toLocaleString("pt-PT", {
             day: "2-digit",
             month: "2-digit",
             hour: "2-digit",
