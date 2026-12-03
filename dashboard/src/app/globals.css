@@ -625,6 +625,8 @@
 
 .leaflet-popup.map-card-tip .leaflet-popup-content-wrapper {
   padding: 0;
+  max-width: min(88vw, 320px);
+  max-height: min(72dvh, 480px);
   border: 1px solid var(--border);
   border-radius: var(--radius-2xl);
   background: var(--popover);
@@ -636,6 +638,7 @@
 .leaflet-popup.map-card-tip .leaflet-popup-content {
   margin: 0;
   width: auto !important;
+  max-width: 100%;
 }
 
 .leaflet-popup.map-card-tip .leaflet-popup-tip {

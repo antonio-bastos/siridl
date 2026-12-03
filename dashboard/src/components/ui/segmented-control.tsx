@@ -39,12 +39,15 @@ export const SegmentedControl: React.FC<{
   }, [index, options.length]);
 
   return (
-    <div id={id} role="group" className={cn("relative flex h-9 w-full items-stretch gap-1 rounded-xl border border-border/80 bg-muted/60 p-1 dark:bg-input/30", className)}>
+    <div id={id} role="group" className={cn("relative flex h-9 w-full items-stretch gap-1 rounded-xl border border-border/80 bg-muted/90 p-1 dark:bg-muted/40", className)}>
       <div
         aria-hidden
         className={cn(
-          "pointer-events-none absolute inset-y-1 left-1 rounded-lg border transition-[transform,width,opacity,background-color,border-color] duration-200 ease-out motion-reduce:transition-none",
-          active ? (active.activeClassName ?? "border-border/80 bg-background shadow-xs dark:bg-card") : "opacity-0",
+          "pointer-events-none absolute inset-y-1 left-1 rounded-lg border transition-[transform,width,opacity,background-color,border-color,box-shadow] duration-200 ease-out motion-reduce:transition-none",
+          active
+            ? (active.activeClassName ??
+                "border-border bg-white shadow-sm ring-1 ring-black/5 dark:border-zinc-700 dark:bg-zinc-900 dark:ring-white/10")
+            : "opacity-0",
         )}
         style={
           box
@@ -73,7 +76,7 @@ export const SegmentedControl: React.FC<{
               i > 0 && "before:absolute before:inset-y-1.5 before:-left-0.5 before:w-px before:bg-border/70 before:transition-opacity before:duration-200",
               (chosen || i === index + 1) && "before:opacity-0",
               !chosen && "hover:text-foreground",
-              chosen ? cn(option.activeClassName, "border-0 bg-transparent text-foreground shadow-none dark:bg-transparent") : "text-muted-foreground hover:text-foreground",
+              chosen ? cn(option.activeClassName, "border-0 bg-transparent font-semibold text-foreground shadow-none dark:bg-transparent") : "text-muted-foreground hover:text-foreground",
             )}
           >
             <span className={cn("shrink-0", chosen && "text-primary")}>{option.icon}</span>

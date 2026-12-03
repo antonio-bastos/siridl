@@ -200,8 +200,8 @@ export default function CapturaAoVivoPage() {
         body: JSON.stringify({
           route_code: code,
           device_id: DEVICE_ID,
-          started_at: routeStartedAtRef.current ?? new Date().toISOString(),
-          ended_at: status === "completed" ? new Date().toISOString() : null,
+          iniciada_em: routeStartedAtRef.current ?? new Date().toISOString(),
+          terminada_em: status === "completed" ? new Date().toISOString() : null,
           status,
           anomaly_codes: Array.from(routeAnomalyCodesRef.current),
           points: routePointsRef.current,

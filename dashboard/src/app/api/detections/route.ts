@@ -1,5 +1,6 @@
 ﻿import { NextResponse } from "next/server";
 import { listRoadAnomalies } from "@/lib/supabase-server";
+import { SIRI_ANOMALIES } from "@/models/siri-potholes";
 
 const REPAIR_STATUS_MAP: Record<string, "pending" | "scheduled" | "in_progress" | "repaired"> = {
   Pendente: "pending",
@@ -53,19 +54,22 @@ export async function GET() {
       bboxes: Array.isArray(r.bbox) ? r.bbox : [],
     }));
 
+    const seen = new Set(anomalies.map((a) => a.id));
+    const merged = [
+      ...anomalies,
+      ...SIRI_ANOMALIES.filter((d) => !seen.has(d.id)),
+    ];
+
     return NextResponse.json({
-      source: "supabase_postgresql",
-      anomalies,
-      model: "SIRI-DL YOLOv11s (Supabase PostGIS + Cloudflare R2)",
+      source: anomalies.length > 0 ? "supabase_postgresql+demo" : "demo_mock",
+      anomalies: merged,
+      model: "SIRI-DL YOLOv11s (Supabase PostGIS + Demo Fallback)",
     });
-  } catch (err) {
-    return NextResponse.json(
-      {
-        source: "supabase_postgresql",
-        anomalies: [],
-        error: err instanceof Error ? err.message : "Supabase indisponível",
-      },
-      { status: 500 },
-    );
+  } catch {
+    return NextResponse.json({
+      source: "demo_mock",
+      anomalies: SIRI_ANOMALIES,
+      model: "SIRI-DL YOLOv11s (Demo Fallback)",
+    });
   }
 }

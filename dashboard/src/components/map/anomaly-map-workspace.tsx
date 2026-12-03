@@ -125,10 +125,11 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
   const [showParishScorecard, setShowParishScorecard] = React.useState<boolean>(false);
   const [patrolRoutes, setPatrolRoutes] = React.useState<
     {
+      id?: number;
       route_code: string;
       device_id?: string;
-      started_at: string;
-      ended_at: string | null;
+      iniciada_em: string;
+      terminada_em: string | null;
       status?: string;
       distance_m: number;
       anomalies_count: number;
@@ -242,7 +243,7 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
   const mappedRoutes = React.useMemo<MapPatrolRoute[]>(
     () =>
       patrolRoutes.map((r) => {
-        const freshness = getRouteFreshness(r.started_at);
+        const freshness = getRouteFreshness(r.iniciada_em);
         return {
           ...r,
           points: (r.points ?? []).map((p) => [p.lat, p.lng] as [number, number]),
@@ -280,9 +281,9 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
           const matchedByCode =
             codes.includes(row.reference) || codes.includes(String(row.id));
           if (!matchedByCode) {
-            const startMs = Date.parse(selectedRoute.started_at) - 5000;
+            const startMs = Date.parse(selectedRoute.iniciada_em) - 5000;
             const endMs =
-              (selectedRoute.ended_at ? Date.parse(selectedRoute.ended_at) : Date.now()) + 10000;
+              (selectedRoute.terminada_em ? Date.parse(selectedRoute.terminada_em) : Date.now()) + 10000;
             const rowMs = Date.parse(row.first_seen_at);
             const inTimeWindow =
               Number.isFinite(rowMs) && rowMs >= startMs && rowMs <= endMs;
@@ -633,16 +634,17 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
         <option value="all">
           {patrolRoutes.length > 0 ? `Rota: Todas (${patrolRoutes.length})` : "Rota: Sem registos"}
         </option>
-        {patrolRoutes.map((r) => {
-          const dt = new Date(r.started_at).toLocaleString("pt-PT", {
+        {patrolRoutes.map((r, idx) => {
+          const dt = new Date(r.iniciada_em).toLocaleString("pt-PT", {
             day: "2-digit",
             month: "2-digit",
             hour: "2-digit",
             minute: "2-digit",
           });
           const km = (r.distance_m / 1000).toFixed(2);
+          const routeKey = r.route_code ? `${r.route_code}-${idx}` : `route-${r.id ?? idx}`;
           return (
-            <option key={r.route_code} value={r.route_code}>
+            <option key={routeKey} value={r.route_code ?? ""}>
               {dt} · {km} km ({r.anomalies_count})
             </option>
           );
@@ -860,12 +862,12 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
                         </div>
                         <div className="text-foreground">
                           <span className="text-muted-foreground">Início:</span>{" "}
-                          {new Date(selectedRoute.started_at).toLocaleString("pt-PT")}
+                          {new Date(selectedRoute.iniciada_em).toLocaleString("pt-PT")}
                         </div>
-                        {selectedRoute.ended_at && (
+                        {selectedRoute.terminada_em && (
                           <div className="text-foreground">
                             <span className="text-muted-foreground">Fim:</span>{" "}
-                            {new Date(selectedRoute.ended_at).toLocaleString("pt-PT")}
+                            {new Date(selectedRoute.terminada_em).toLocaleString("pt-PT")}
                           </div>
                         )}
                       </div>
