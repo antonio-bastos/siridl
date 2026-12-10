@@ -36,9 +36,6 @@ function mapDbToEntrada(row: DbRoadAnomaly): EntradaAnomalia {
     gestao: row.gestao as EntradaAnomalia["gestao"],
     slaExempt: Boolean(row.sla_exempt),
     coberturaPct: Number(row.coverage_pct ?? 1.5),
-    profundidadeCm: row.profundidade_cm ?? undefined,
-    areaEstimadaM2: Number(((row.estimated_area_cm2 ?? 1200) / 10_000).toFixed(2)),
-    areaEstimadaCm2: Number(row.estimated_area_cm2 ?? 1200),
     nitidezScore: row.sharpness_score ?? undefined,
     proximidadeSensivel: row.nearby_poi_name
       ? {
@@ -97,8 +94,6 @@ export async function POST(req: NextRequest) {
       anomaly_type: String(body.tipo || "Buraco no Pavimento"),
       confidence: Number(body.confianca ?? 1.0),
       coverage_pct: Number(body.coberturaPct ?? 1.5),
-      estimated_area_cm2: Number(body.areaEstimadaCm2 ?? 1500),
-      profundidade_cm: typeof body.profundidadeCm === "number" ? body.profundidadeCm : null,
       severity: body.gravidade ?? "Média",
       source: "manual_office",
       repair_status: body.estado ?? "Pendente",

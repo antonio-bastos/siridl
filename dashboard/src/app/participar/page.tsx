@@ -21,6 +21,8 @@ import {
 } from "lucide-react";
 
 import { PinDropperMap } from "@/components/participar/pin-dropper-map";
+import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { extractExifGpsFromFile } from "@/lib/exif-gps";
 import { compressImageAspectFit } from "@/lib/image-resize";
 
@@ -42,7 +44,6 @@ interface PhotoValidationResponse {
   anomaly_type?: string;
   confidence?: number;
   max_confidence?: number;
-  estimated_area_cm2?: number;
   sharpness_score?: number;
   base_severity?: "Baixa" | "Média" | "Crítica";
   severity?: "Baixa" | "Média" | "Crítica";
@@ -253,7 +254,7 @@ export default function ParticiparPage() {
       });
       const payload: VideoJobResponse = await response.json();
       setVideoResult(payload);
-      toast.success("Percurso enviado para análise assíncrona com YOLOv11 + ByteTrack!");
+      toast.success("Percurso enviado para análise assíncrona!");
     } catch {
       toast.error("Erro ao enviar o vídeo do percurso.");
     } finally {
@@ -263,63 +264,46 @@ export default function ParticiparPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8">
-      {/* Header */}
-      <header className="flex flex-col gap-3 rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/90 via-white to-slate-50 p-5 shadow-sm">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Eu Participo
-          </h1>
-          <p className="max-w-2xl text-sm text-slate-600">
-            Reporte anomalias na via pública com validação automática por visão computacional
-            (YOLOv11) ou submeta gravações de percurso com telemetria GPS.
-          </p>
-        </div>
-      </header>
+      {/* Intro Banner */}
+      <section className="flex flex-col gap-1.5 rounded-2xl border border-border/80 bg-card/90 p-5 shadow-xs">
+        <h2 className="text-base font-semibold tracking-tight text-foreground">
+          Participação Cidadã
+        </h2>
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          Comunique anomalias na via pública com validação automática por imagem ou submeta gravações
+          de percurso com localização GPS.
+        </p>
+      </section>
 
       {/* Two-Tab Navigation */}
-      <div
-        role="tablist"
-        aria-label="Modo de participação"
-        className="grid grid-cols-1 gap-2 rounded-2xl border border-slate-200 bg-slate-100/80 p-1.5 sm:grid-cols-2"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "photo"}
-          onClick={() => setActiveTab("photo")}
-          className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition-all ${
-            activeTab === "photo"
-              ? "bg-white text-emerald-700 shadow-sm ring-1 ring-emerald-200"
-              : "text-slate-600 hover:text-slate-900"
-          }`}
-        >
-          <Camera className="h-4 w-4" />
-          Reporte Rápido (Foto + GPS)
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "video"}
-          onClick={() => setActiveTab("video")}
-          className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition-all ${
-            activeTab === "video"
-              ? "bg-white text-emerald-700 shadow-sm ring-1 ring-emerald-200"
-              : "text-slate-600 hover:text-slate-900"
-          }`}
-        >
-          <Route className="h-4 w-4" />
-          Gravação de Percurso (Vídeo MP4 + GPX)
-        </button>
-      </div>
+      <SegmentedControl
+        value={activeTab}
+        onChange={(v) => setActiveTab(v as PortalTab)}
+        className="h-11 rounded-2xl p-1"
+        options={[
+          {
+            value: "photo",
+            label: "Reporte Rápido (Foto + GPS)",
+            shortLabel: "Foto + GPS",
+            icon: <Camera className="size-4" />,
+          },
+          {
+            value: "video",
+            label: "Gravação de Percurso (MP4 + GPX)",
+            shortLabel: "Vídeo + GPX",
+            icon: <Route className="size-4" />,
+          },
+        ]}
+      />
 
       {/* TAB 1: REPORTE RÁPIDO */}
       {activeTab === "photo" ? (
         <form onSubmit={handleSubmitPhoto} className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Left column: Photo Upload & Form fields */}
           <div className="flex flex-col gap-5 lg:col-span-6">
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-              <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <Camera className="h-4 w-4 text-emerald-600" />
+            <section className="rounded-2xl border border-border/80 bg-card p-5 shadow-xs">
+              <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
+                <Camera className="size-4 text-primary" />
                 1. Fotografia da Anomalia
               </h2>
 
@@ -337,8 +321,8 @@ export default function ParticiparPage() {
                 }}
                 className={`relative flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-5 text-center transition-colors ${
                   isDraggingPhoto
-                    ? "border-emerald-500 bg-emerald-50/70"
-                    : "border-slate-300 bg-slate-50/60 hover:border-emerald-400"
+                    ? "border-primary bg-primary/10"
+                    : "border-border bg-muted/40 hover:border-primary/50"
                 }`}
               >
                 {photoPreviewUrl ? (
@@ -348,14 +332,14 @@ export default function ParticiparPage() {
                       alt="Pré-visualização da anomalia reportada"
                       className="h-52 w-full rounded-lg object-cover shadow-xs"
                     />
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-                      <span className="truncate font-medium text-slate-800">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                      <span className="truncate font-medium text-foreground">
                         {photoFile?.name}
                       </span>
                       <button
                         type="button"
                         onClick={() => galleryInputRef.current?.click()}
-                        className="font-semibold text-emerald-700 hover:underline"
+                        className="cursor-pointer font-semibold text-primary hover:underline"
                       >
                         Trocar fotografia
                       </button>
@@ -363,33 +347,36 @@ export default function ParticiparPage() {
                   </div>
                 ) : (
                   <div className="space-y-3 py-4">
-                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-                      <UploadCloud className="h-6 w-6" />
+                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+                      <UploadCloud className="size-6" />
                     </div>
                     <div>
-                      <p className="text-sm font-medium text-slate-800">
+                      <p className="text-sm font-medium text-foreground">
                         Arraste uma fotografia para aqui ou use a câmara
                       </p>
-                      <p className="mt-1 text-xs text-slate-500">
-                        As coordenadas GPS EXIF são lidas automaticamente se estiverem ativas na câmara.
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        As coordenadas GPS da fotografia são lidas automaticamente quando disponíveis.
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                      <button
+                      <Button
                         type="button"
+                        size="sm"
                         onClick={() => cameraInputRef.current?.click()}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700"
+                        className="gap-1.5 rounded-xl"
                       >
-                        <Camera className="h-3.5 w-3.5" />
+                        <Camera className="size-3.5" />
                         Tirar Foto (Câmara)
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         type="button"
+                        size="sm"
+                        variant="outline"
                         onClick={() => galleryInputRef.current?.click()}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        className="rounded-xl"
                       >
                         Escolher Ficheiro
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 )}
@@ -416,7 +403,7 @@ export default function ParticiparPage() {
                 <div>
                   <label
                     htmlFor="citizen-category"
-                    className="mb-1 block text-xs font-semibold text-slate-700"
+                    className="mb-1 block text-xs font-semibold text-foreground"
                   >
                     Tipo de Anomalia (Opcional)
                   </label>
@@ -424,7 +411,7 @@ export default function ParticiparPage() {
                     id="citizen-category"
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    className="h-9 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                   >
                     {CATEGORIES.map((item) => (
                       <option key={item.value} value={item.value}>
@@ -437,7 +424,7 @@ export default function ParticiparPage() {
                 <div>
                   <label
                     htmlFor="citizen-description"
-                    className="mb-1 block text-xs font-semibold text-slate-700"
+                    className="mb-1 block text-xs font-semibold text-foreground"
                   >
                     Observações / Ponto de Referência (Opcional)
                   </label>
@@ -447,7 +434,7 @@ export default function ParticiparPage() {
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder="Ex.: Junto à passadeira em frente ao nº 42, sentido Quarteira..."
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                   />
                 </div>
               </div>
@@ -456,25 +443,27 @@ export default function ParticiparPage() {
 
           {/* Right column: GPS Pin-dropper & AI Validation Feedback */}
           <div className="flex flex-col gap-5 lg:col-span-6">
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <section className="rounded-2xl border border-border/80 bg-card p-5 shadow-xs">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                  <MapPin className="h-4 w-4 text-emerald-600" />
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <MapPin className="size-4 text-primary" />
                   2. Localização Exata na Via
                 </h2>
-                <button
+                <Button
                   type="button"
+                  size="sm"
+                  variant="outline"
                   onClick={() => requestBrowserGeolocation(false)}
                   disabled={locatingGps}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-60"
+                  className="h-8 gap-1.5 rounded-lg text-xs"
                 >
                   {locatingGps ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <Loader2 className="size-3.5 animate-spin" />
                   ) : (
-                    <Navigation className="h-3.5 w-3.5" />
+                    <Navigation className="size-3.5 text-primary" />
                   )}
                   Usar GPS Atual
-                </button>
+                </Button>
               </div>
 
               <PinDropperMap
@@ -486,70 +475,71 @@ export default function ParticiparPage() {
                 }}
               />
 
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                <span className="font-mono font-medium text-slate-800">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                <span className="font-mono font-medium text-foreground tabular-nums">
                   {coords.lat.toFixed(6)}, {coords.lng.toFixed(6)}
                 </span>
-                <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200">
-                  {gpsSource === "exif" && "Origem: EXIF da Fotografia"}
-                  {gpsSource === "browser" && "Origem: GPS do Dispositivo"}
-                  {gpsSource === "manual" && "Origem: Pino Ajustado no Mapa"}
+                <span className="rounded-full border border-border bg-background px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                  {gpsSource === "exif" && "Origem: GPS da fotografia"}
+                  {gpsSource === "browser" && "Origem: GPS do dispositivo"}
+                  {gpsSource === "manual" && "Origem: Pino ajustado no mapa"}
                   {gpsSource === "default" && "Centro de Loulé (ajuste o pino)"}
                 </span>
               </div>
             </section>
 
             {/* Submit & Real-Time AI Validation Feedback */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-              <button
+            <section className="rounded-2xl border border-border/80 bg-card p-5 shadow-xs">
+              <Button
                 type="submit"
+                size="lg"
                 disabled={photoStage === "validating"}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                className="w-full gap-2 rounded-xl"
               >
                 {photoStage === "validating" ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    A validar imagem com YOLOv11...
+                    <Loader2 className="size-4 animate-spin" />
+                    A validar imagem...
                   </>
                 ) : (
                   <>
-                    <Sparkles className="h-4 w-4" />
+                    <Sparkles className="size-4" />
                     Submeter e Validar com IA
                   </>
                 )}
-              </button>
+              </Button>
+              {!photoFile && !photoResult && (
+                <p className="mt-2 text-center text-xs text-muted-foreground">
+                  Selecione ou tire uma fotografia da anomalia antes de submeter.
+                </p>
+              )}
 
               {photoResult && photoResult.status === "accepted" && (
-                <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
+                <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-900 dark:text-emerald-200">
                   <div className="flex items-start gap-2.5">
-                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+                    <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                     <div className="space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-semibold">{photoResult.message}</span>
                         {photoResult.anomaly_id && (
-                          <span className="rounded-md bg-white px-2 py-0.5 font-mono text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200">
+                          <span className="rounded-md border border-emerald-500/30 bg-background/80 px-2 py-0.5 font-mono text-xs font-semibold text-emerald-800 dark:text-emerald-200">
                             #{photoResult.anomaly_id}
                           </span>
                         )}
                       </div>
-                      <div className="flex flex-wrap gap-2 text-xs text-emerald-800">
+                      <div className="flex flex-wrap gap-2 text-xs">
                         <span>Estado: Pendente de revisão municipal</span>
-                        {typeof photoResult.estimated_area_cm2 === "number" && (
-                          <span className="rounded-md bg-white px-2 py-0.5 font-mono font-semibold text-slate-800 ring-1 ring-emerald-200">
-                            Área estimada (Homografia): ~{Math.round(photoResult.estimated_area_cm2)} cm²
-                          </span>
-                        )}
                         {typeof photoResult.sharpness_score === "number" && (
-                          <span className="rounded-md bg-white px-2 py-0.5 font-mono text-slate-700 ring-1 ring-emerald-200">
+                          <span className="rounded-md border border-emerald-500/25 bg-background/80 px-2 py-0.5 font-mono text-muted-foreground">
                             Nitidez: {photoResult.sharpness_score.toFixed(0)}
                           </span>
                         )}
                         {photoResult.street_name && (
-                          <span className="rounded-md bg-white px-2 py-0.5 font-semibold text-emerald-900 ring-1 ring-emerald-200">
+                          <span className="rounded-md border border-emerald-500/25 bg-background/80 px-2 py-0.5 font-semibold text-foreground">
                             {photoResult.street_name}
                             {photoResult.road_class ? ` • ${photoResult.road_class}` : ""}
                             {photoResult.snapped && typeof photoResult.snap_distance_m === "number"
-                              ? ` (alinhado ${photoResult.snap_distance_m}m ao eixo OSM)`
+                              ? ` (associado à via ±${photoResult.snap_distance_m}m)`
                               : ""}
                           </span>
                         )}
@@ -560,8 +550,8 @@ export default function ParticiparPage() {
                         )}
                       </div>
                       {photoResult.proximity_boost && photoResult.nearby_poi && (
-                        <div className="mt-1 inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-100/90 px-2.5 py-1 text-xs font-semibold text-amber-900">
-                          <AlertTriangle className="h-3.5 w-3.5 text-amber-700" />
+                        <div className="mt-1 inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-900 dark:text-amber-200">
+                          <AlertTriangle className="size-3.5 text-amber-600 dark:text-amber-400" />
                           <span>
                             Prioridade agravada (+1 nível): a {photoResult.nearby_poi.distance_m}m de{" "}
                             {photoResult.nearby_poi.label_pt} ({photoResult.nearby_poi.name})
@@ -574,12 +564,12 @@ export default function ParticiparPage() {
               )}
 
               {photoResult && photoResult.status === "error" && (
-                <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+                <div className="mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-900 dark:text-rose-200">
                   <div className="flex items-start gap-2.5">
-                    <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+                    <XCircle className="mt-0.5 size-5 shrink-0 text-rose-600 dark:text-rose-400" />
                     <div className="space-y-1">
                       <p className="font-semibold">Erro ao submeter participação</p>
-                      <p className="text-xs leading-relaxed text-rose-800">
+                      <p className="text-xs leading-relaxed opacity-90">
                         {photoResult.message}
                       </p>
                     </div>
@@ -590,16 +580,16 @@ export default function ParticiparPage() {
               {photoResult &&
                 (photoResult.status === "rejected_by_ai" ||
                   photoResult.status === "rejected_by_quality_gate") && (
-                <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200">
                   <div className="flex items-start gap-2.5">
-                    <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+                    <XCircle className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400" />
                     <div className="space-y-1">
                       <p className="font-semibold">
                         {photoResult.status === "rejected_by_quality_gate"
                           ? "Fotografia descartada pelo controlo de qualidade ótica"
                           : "Nenhuma anomalia confirmada pela IA"}
                       </p>
-                      <p className="text-xs leading-relaxed text-amber-800">
+                      <p className="text-xs leading-relaxed opacity-90">
                         {photoResult.message}
                       </p>
                     </div>
@@ -613,59 +603,60 @@ export default function ParticiparPage() {
         /* TAB 2: GRAVAÇÃO DE PERCURSO (VÍDEO MP4 + GPX) */
         <div className="flex flex-col gap-6">
           {/* Collapsible Recording Guide */}
-          <section className="overflow-hidden rounded-2xl border border-emerald-200 bg-white shadow-xs">
+          <section className="overflow-hidden rounded-2xl border border-border/80 bg-card shadow-xs">
             <button
               type="button"
+              aria-expanded={guideOpen}
               onClick={() => setGuideOpen((prev) => !prev)}
-              className="flex w-full items-center justify-between gap-3 bg-emerald-50/70 px-5 py-4 text-left transition-colors hover:bg-emerald-50"
+              className="flex w-full cursor-pointer items-center justify-between gap-3 bg-primary/5 px-5 py-4 text-left transition-colors hover:bg-primary/10"
             >
               <div className="flex items-center gap-2.5">
-                <Info className="h-5 w-5 text-emerald-700" />
+                <Info className="size-5 shrink-0 text-primary" />
                 <div>
-                  <h2 className="text-sm font-semibold text-slate-900">
-                    Guia de Gravação Otimizada (ex: Samsung S22 Ultra)
+                  <h2 className="text-sm font-semibold text-foreground">
+                    Guia de Gravação Otimizada (telemóvel no tablier)
                   </h2>
-                  <p className="text-xs text-slate-600">
-                    Recomendações técnicas para máxima precisão do modelo YOLOv11 em movimento
+                  <p className="text-xs text-muted-foreground">
+                    Recomendações técnicas para máxima precisão na deteção em movimento
                   </p>
                 </div>
               </div>
               {guideOpen ? (
-                <ChevronUp className="h-4 w-4 text-slate-500" />
+                <ChevronUp className="size-4 shrink-0 text-muted-foreground" />
               ) : (
-                <ChevronDown className="h-4 w-4 text-slate-500" />
+                <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
               )}
             </button>
 
             {guideOpen && (
-              <div className="grid grid-cols-1 gap-4 border-t border-emerald-100 p-5 md:grid-cols-3">
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                  <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700">
+              <div className="grid grid-cols-1 gap-4 border-t border-border/70 p-5 md:grid-cols-3">
+                <div className="rounded-xl border border-border/70 bg-muted/40 p-4">
+                  <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-primary">
                     1. Lente Principal 1x
                   </div>
-                  <p className="text-xs leading-relaxed text-slate-700">
-                    Utilize sempre a <strong>Lente Principal 1x</strong>. Evite a grande-angular{" "}
-                    <code>0.6x</code>, pois provoca distorção de barril que deforma fissuras e
-                    buracos nas margens do fotograma.
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Utilize sempre a <strong className="text-foreground">Lente Principal 1x</strong>. Evite a grande-angular{" "}
+                    <code className="rounded bg-muted px-1 py-0.5 text-foreground">0.6x</code>, pois distorce fissuras e
+                    buracos nas margens da imagem.
                   </p>
                 </div>
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                  <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700">
+                <div className="rounded-xl border border-border/70 bg-muted/40 p-4">
+                  <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-primary">
                     2. Resolução 1080p @ 30 FPS
                   </div>
-                  <p className="text-xs leading-relaxed text-slate-700">
-                    Grave a <strong>1080p @ 30 FPS</strong>. Reduz o tamanho do ficheiro para envio
-                    rápido mantendo detalhe nítido do asfalto para amostragem a 6 FPS.
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Grave a <strong className="text-foreground">1080p @ 30 FPS</strong>. Reduz o tamanho do ficheiro para envio
+                    rápido mantendo detalhe nítido do asfalto.
                   </p>
                 </div>
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                  <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700">
+                <div className="rounded-xl border border-border/70 bg-muted/40 p-4">
+                  <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-primary">
                     3. Modo Vídeo Pro (1/250s – 1/500s)
                   </div>
-                  <p className="text-xs leading-relaxed text-slate-700">
-                    Bloqueie o <strong>Foco e Exposição (AF/AE Lock)</strong> no pavimento e defina
-                    a velocidade do obturador para <strong>1/250s – 1/500s</strong> para eliminar{" "}
-                    <em>motion blur</em> do asfalto a 50 km/h.
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Bloqueie o <strong className="text-foreground">Foco e Exposição</strong> no pavimento e defina
+                    o obturador entre <strong className="text-foreground">1/250s – 1/500s</strong> para evitar{" "}
+                    desfoque de movimento a 50 km/h.
                   </p>
                 </div>
               </div>
@@ -675,27 +666,27 @@ export default function ParticiparPage() {
           {/* Video + GPX Upload Form */}
           <form
             onSubmit={handleSubmitVideo}
-            className="grid grid-cols-1 gap-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs md:grid-cols-2"
+            className="grid grid-cols-1 gap-6 rounded-2xl border border-border/80 bg-card p-5 shadow-xs md:grid-cols-2"
           >
             <div className="space-y-2">
               <label
                 htmlFor="video-upload"
-                className="block text-sm font-semibold text-slate-900"
+                className="block text-sm font-semibold text-foreground"
               >
                 Vídeo Dashcam (.mp4) *
               </label>
               <label
                 htmlFor="video-upload"
-                className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-6 text-center transition-colors hover:border-emerald-400"
+                className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-border bg-muted/40 p-6 text-center transition-colors hover:border-primary/50"
               >
-                <FileVideo className="mb-2 h-8 w-8 text-emerald-600" />
-                <span className="text-sm font-medium text-slate-800">
+                <FileVideo className="mb-2 size-8 text-primary" />
+                <span className="text-sm font-medium text-foreground">
                   {videoFile ? videoFile.name : "Selecionar vídeo .mp4"}
                 </span>
-                <span className="mt-1 text-xs text-slate-500">
+                <span className="mt-1 text-xs text-muted-foreground">
                   {videoFile
                     ? `${(videoFile.size / (1024 * 1024)).toFixed(1)} MB`
-                    : "Amostragem automática a 6 FPS com rastreio ByteTrack"}
+                    : "Amostragem automática a 6 FPS com rastreio de percurso"}
                 </span>
                 <input
                   id="video-upload"
@@ -710,20 +701,20 @@ export default function ParticiparPage() {
             <div className="space-y-2">
               <label
                 htmlFor="gpx-upload"
-                className="block text-sm font-semibold text-slate-900"
+                className="block text-sm font-semibold text-foreground"
               >
                 Telemetria GPS (.gpx) — Opcional
               </label>
               <label
                 htmlFor="gpx-upload"
-                className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-6 text-center transition-colors hover:border-emerald-400"
+                className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-border bg-muted/40 p-6 text-center transition-colors hover:border-primary/50"
               >
-                <Route className="mb-2 h-8 w-8 text-emerald-600" />
-                <span className="text-sm font-medium text-slate-800">
+                <Route className="mb-2 size-8 text-primary" />
+                <span className="text-sm font-medium text-foreground">
                   {gpxFile ? gpxFile.name : "Selecionar ficheiro .gpx"}
                 </span>
-                <span className="mt-1 text-xs text-slate-500">
-                  Sincroniza timestamps do vídeo e ignora paragens (&lt; 3 km/h)
+                <span className="mt-1 text-xs text-muted-foreground">
+                  Sincroniza marcas temporais do vídeo e ignora paragens (&lt; 3 km/h)
                 </span>
                 <input
                   id="gpx-upload"
@@ -736,44 +727,50 @@ export default function ParticiparPage() {
             </div>
 
             <div className="flex flex-col gap-3 md:col-span-2">
-              <div className="flex items-start gap-2 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+              <div className="flex items-start gap-2 rounded-xl border border-border/60 bg-muted/40 px-3.5 py-2.5 text-xs text-muted-foreground">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-500" />
                 <span>
                   O processamento decorre em segundo plano: os fotogramas parados em semáforos
-                  (&lt; 3 km/h) são ignorados e as deteções repetidas são agrupadas via ByteTrack.
+                  (&lt; 3 km/h) são ignorados e as deteções repetidas são agrupadas automaticamente.
                 </span>
               </div>
 
-              <button
+              <Button
                 type="submit"
+                size="lg"
                 disabled={submittingVideo}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:opacity-60"
+                className="w-full gap-2 rounded-xl"
               >
                 {submittingVideo ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Loader2 className="size-4 animate-spin" />
                     A enviar percurso...
                   </>
                 ) : (
                   <>
-                    <Video className="h-4 w-4" />
+                    <Video className="size-4" />
                     Enviar Vídeo para Auditoria Viária
                   </>
                 )}
-              </button>
+              </Button>
+              {!videoFile && !videoResult && (
+                <p className="text-center text-xs text-muted-foreground">
+                  Escolha um ficheiro de vídeo .mp4 ou .mov para iniciar a análise.
+                </p>
+              )}
 
               {videoResult && (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-900 dark:text-emerald-200">
                   <div className="flex items-start gap-2.5">
-                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+                    <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2 font-semibold">
                         <span>Percurso em processamento</span>
-                        <span className="rounded-md bg-white px-2 py-0.5 font-mono text-xs text-emerald-800 ring-1 ring-emerald-200">
-                          Job #{videoResult.job_id}
+                        <span className="rounded-md border border-emerald-500/30 bg-background/80 px-2 py-0.5 font-mono text-xs text-emerald-800 dark:text-emerald-200">
+                          Registo #{videoResult.job_id}
                         </span>
                       </div>
-                      <p className="text-xs text-emerald-800">{videoResult.message}</p>
+                      <p className="text-xs opacity-90">{videoResult.message}</p>
                     </div>
                   </div>
                 </div>

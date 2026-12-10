@@ -131,9 +131,9 @@ export const RoadExplorer: React.FC<RoadExplorerProps> = ({
                 </div>
                 <div className="rounded-lg border bg-background px-2 py-1.5 elev-1 dark:border-input dark:bg-input/30">
                   <div className="text-xs font-bold tabular-nums">
-                    {(inspection.issues.reduce((s, r) => s + r.depth_cm, 0) / issueCount).toFixed(1)} cm
+                    {(inspection.issues.reduce((s, r) => s + r.area_pct, 0) / issueCount).toFixed(2)}%
                   </div>
-                  <div className="text-[10px] text-muted-foreground">Prof. média</div>
+                  <div className="text-[10px] text-muted-foreground">Cobertura média</div>
                 </div>
               </div>
 
@@ -158,7 +158,7 @@ export const RoadExplorer: React.FC<RoadExplorerProps> = ({
                         <span className="truncate text-xs font-medium text-foreground">{item.street}</span>
                       </div>
                       <p className="mt-0.5 text-[11px] text-muted-foreground">
-                        {statusLabel(item.repair_status)} · Prof. {item.depth_cm} cm
+                        {statusLabel(item.repair_status)} · {(item.confidence * 100).toFixed(0)}% conf.
                       </p>
                     </div>
                     <span
@@ -226,7 +226,7 @@ export const RoadExplorer: React.FC<RoadExplorerProps> = ({
                       <span className="truncate text-xs font-semibold text-foreground">{road.name}</span>
                     </div>
                     <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
-                      {road.locality} · {road.roadClass} · Prof. média {road.avgDepthCm.toFixed(1)} cm
+                      {road.locality} · {road.roadClass} · {road.avgAreaPct.toFixed(2)}% média
                     </p>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-0.5">

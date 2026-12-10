@@ -68,9 +68,6 @@ export interface EntradaAnomalia {
   gestao?: GestaoCompetencia;
   slaExempt?: boolean;
   coberturaPct: number; // e.g. 0.78 to 3.45
-  profundidadeCm?: number;
-  areaEstimadaM2: number;
-  areaEstimadaCm2: number;
   nitidezScore?: number;
   proximidadeSensivel?: ProximidadeSensivel;
   estado: EstadoEntrada;
@@ -88,19 +85,12 @@ export interface EntradaAnomalia {
 
 export function getGravidade(
   coberturaPct: number,
-  areaEstimadaCm2?: number,
   proximidadeSensivel?: ProximidadeSensivel,
 ): GravidadeNivel {
   let base: GravidadeNivel;
-  if (typeof areaEstimadaCm2 === "number" && Number.isFinite(areaEstimadaCm2)) {
-    if (areaEstimadaCm2 >= 1500) base = "Crítica";
-    else if (areaEstimadaCm2 >= 450) base = "Média";
-    else base = "Baixa";
-  } else {
-    if (coberturaPct >= 2.4) base = "Crítica";
-    else if (coberturaPct >= 1.35) base = "Média";
-    else base = "Baixa";
-  }
+  if (coberturaPct >= 2.4) base = "Crítica";
+  else if (coberturaPct >= 1.35) base = "Média";
+  else base = "Baixa";
 
   if (proximidadeSensivel && proximidadeSensivel.distanciaM <= 100) {
     if (base === "Baixa") return "Média";
@@ -141,8 +131,6 @@ export const ENTRADAS_MOCK_DATA: EntradaAnomalia[] = [
     freguesia: "Quarteira",
     classificacaoVia: "Av. Marginal",
     coberturaPct: 3.45,
-    areaEstimadaM2: 0.48,
-    areaEstimadaCm2: 4800,
     nitidezScore: 248.4,
     proximidadeSensivel: {
       nome: "Passadeira Av. Infante de Sagres",
@@ -175,8 +163,6 @@ export const ENTRADAS_MOCK_DATA: EntradaAnomalia[] = [
     gestao: "Infraestruturas de Portugal (IP)",
     slaExempt: true,
     coberturaPct: 3.12,
-    areaEstimadaM2: 0.42,
-    areaEstimadaCm2: 4200,
     nitidezScore: 215.7,
     estado: "Em Reparação",
     ultimaDetecaoIso: "2026-11-14T08:55:00Z",
@@ -198,8 +184,6 @@ export const ENTRADAS_MOCK_DATA: EntradaAnomalia[] = [
     freguesia: "Vilamoura",
     classificacaoVia: "Urb. Arterial",
     coberturaPct: 2.64,
-    areaEstimadaM2: 0.36,
-    areaEstimadaCm2: 3600,
     nitidezScore: 192.0,
     estado: "Agendado",
     ultimaDetecaoIso: "2026-11-13T17:18:00Z",
@@ -221,8 +205,6 @@ export const ENTRADAS_MOCK_DATA: EntradaAnomalia[] = [
     freguesia: "Quarteira",
     classificacaoVia: "Urb. Arterial",
     coberturaPct: 1.94,
-    areaEstimadaM2: 0.12,
-    areaEstimadaCm2: 1180,
     nitidezScore: 204.2,
     proximidadeSensivel: {
       nome: "Rotunda da Av. Sá Carneiro",
@@ -250,8 +232,6 @@ export const ENTRADAS_MOCK_DATA: EntradaAnomalia[] = [
     freguesia: "Quarteira",
     classificacaoVia: "Rua Local",
     coberturaPct: 1.48,
-    areaEstimadaM2: 0.09,
-    areaEstimadaCm2: 860,
     nitidezScore: 176.8,
     proximidadeSensivel: {
       nome: "Centro de Saúde de Quarteira",
@@ -279,8 +259,6 @@ export const ENTRADAS_MOCK_DATA: EntradaAnomalia[] = [
     freguesia: "Loulé",
     classificacaoVia: "Urb. Arterial",
     coberturaPct: 2.89,
-    areaEstimadaM2: 0.39,
-    areaEstimadaCm2: 3900,
     nitidezScore: 261.3,
     proximidadeSensivel: {
       nome: "Passadeira Av. José da Costa Mealha",
@@ -308,8 +286,6 @@ export const ENTRADAS_MOCK_DATA: EntradaAnomalia[] = [
     freguesia: "Vilamoura",
     classificacaoVia: "Rua Local",
     coberturaPct: 0.92,
-    areaEstimadaM2: 0.04,
-    areaEstimadaCm2: 390,
     nitidezScore: 164.0,
     estado: "Resolvido",
     ultimaDetecaoIso: "2026-11-11T11:20:00Z",
@@ -331,8 +307,6 @@ export const ENTRADAS_MOCK_DATA: EntradaAnomalia[] = [
     freguesia: "Almancil",
     classificacaoVia: "Rua Local",
     coberturaPct: 2.46,
-    areaEstimadaM2: 0.34,
-    areaEstimadaCm2: 3400,
     nitidezScore: 229.5,
     proximidadeSensivel: {
       nome: "Passadeira Av. 5 de Outubro",
@@ -360,8 +334,6 @@ export const ENTRADAS_MOCK_DATA: EntradaAnomalia[] = [
     freguesia: "Loulé",
     classificacaoVia: "Urb. Arterial",
     coberturaPct: 1.65,
-    areaEstimadaM2: 0.11,
-    areaEstimadaCm2: 1120,
     nitidezScore: 188.1,
     proximidadeSensivel: {
       nome: "Escola Secundária de Loulé",
@@ -389,8 +361,6 @@ export const ENTRADAS_MOCK_DATA: EntradaAnomalia[] = [
     freguesia: "Vilamoura",
     classificacaoVia: "Av. Marginal",
     coberturaPct: 0.78,
-    areaEstimadaM2: 0.03,
-    areaEstimadaCm2: 320,
     nitidezScore: 152.9,
     estado: "Resolvido",
     ultimaDetecaoIso: "2026-11-10T09:15:00Z",
@@ -412,8 +382,6 @@ export const ENTRADAS_MOCK_DATA: EntradaAnomalia[] = [
     freguesia: "Quarteira",
     classificacaoVia: "Urb. Arterial",
     coberturaPct: 2.18,
-    areaEstimadaM2: 0.13,
-    areaEstimadaCm2: 1340,
     nitidezScore: 210.6,
     proximidadeSensivel: {
       nome: "Rotunda do Polvo (Quarteira)",
@@ -441,8 +409,6 @@ export const ENTRADAS_MOCK_DATA: EntradaAnomalia[] = [
     freguesia: "Loulé",
     classificacaoVia: "Rua Local",
     coberturaPct: 1.05,
-    areaEstimadaM2: 0.04,
-    areaEstimadaCm2: 410,
     nitidezScore: 171.2,
     estado: "Resolvido",
     ultimaDetecaoIso: "2026-11-09T18:05:00Z",
@@ -486,9 +452,7 @@ export function exportEntradasToCsv(entries: EntradaAnomalia[], filename = "siri
     e.freguesia,
     `"${e.classificacaoVia}"`,
     e.coberturaPct.toFixed(2),
-    getGravidade(e.coberturaPct, e.areaEstimadaCm2, e.proximidadeSensivel),
-    Math.round(e.areaEstimadaCm2),
-    e.areaEstimadaM2.toFixed(2),
+    getGravidade(e.coberturaPct, e.proximidadeSensivel),
     e.proximidadeSensivel
       ? `"${e.proximidadeSensivel.tipo}: ${e.proximidadeSensivel.nome} (${e.proximidadeSensivel.distanciaM}m)"`
       : '""',
@@ -520,9 +484,7 @@ export function exportEntradasToGeoJson(entries: EntradaAnomalia[], filename = "
         freguesia: e.freguesia,
         classificacaoVia: e.classificacaoVia,
         coberturaPct: e.coberturaPct,
-        gravidade: getGravidade(e.coberturaPct, e.areaEstimadaCm2, e.proximidadeSensivel),
-        areaEstimadaCm2: e.areaEstimadaCm2,
-        areaEstimadaM2: e.areaEstimadaM2,
+        gravidade: getGravidade(e.coberturaPct, e.proximidadeSensivel),
         proximidadeSensivel: e.proximidadeSensivel ?? null,
         estado: e.estado,
         ultimaDetecao: e.ultimaDetecaoIso,
@@ -539,7 +501,7 @@ export function exportFichaTecnica(entry: EntradaAnomalia): void {
     plataforma: "SIRI-DL · Câmara Municipal de Loulé",
     exportadoEm: new Date().toISOString(),
     registo: entry,
-    gravidade: getGravidade(entry.coberturaPct, entry.areaEstimadaCm2, entry.proximidadeSensivel),
+    gravidade: getGravidade(entry.coberturaPct, entry.proximidadeSensivel),
   };
   triggerDownload(
     JSON.stringify(payload, null, 2),
@@ -551,7 +513,6 @@ export function exportFichaTecnica(entry: EntradaAnomalia): void {
 export function exportOficioIP(entry: EntradaAnomalia): void {
   const gravidade = getGravidade(
     entry.coberturaPct,
-    entry.areaEstimadaCm2,
     entry.proximidadeSensivel,
   );
   const oficio = {
@@ -578,7 +539,6 @@ export function exportOficioIP(entry: EntradaAnomalia): void {
       tipoAnomalia: entry.tipo,
       gravidade,
       confiancaYolo: entry.confianca,
-      areaEstimadaCm2: entry.areaEstimadaCm2,
       mascaraSeveridadeBbox: entry.bbox,
     },
     evidenciaFotografica: {

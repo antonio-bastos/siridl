@@ -260,9 +260,11 @@ const AnomalyRow = React.memo<AnomalyRowProps>(function AnomalyRow({
 
           <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
             <span className="truncate">
-              {typeLabel(row.anomaly_type)} · {row.road_class} · {groupedNumber(row.cavity_area_cm2)} cm²
+              {typeLabel(row.anomaly_type)} · {row.road_class}
             </span>
-            <span className="shrink-0 font-medium tabular-nums">Prof. {row.depth_cm} cm</span>
+            <span className="shrink-0 font-medium tabular-nums">
+              {(row.confidence * 100).toFixed(0)}% conf.
+            </span>
           </div>
 
           <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
@@ -378,7 +380,7 @@ export const AnomalyList: React.FC<AnomalyListProps> = ({
 
       {total === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">
-          Sem buracos ou anomalias neste setor. Ajuste os filtros YOLOv11.
+          Sem buracos ou anomalias neste setor. Ajuste os filtros.
         </p>
       ) : (
         <>

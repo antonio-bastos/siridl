@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  BarChart3,
   ClipboardList,
   Cpu,
   MapPin,
@@ -53,6 +54,13 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
         icon: ClipboardList,
       },
       {
+        label: "Analítica e Previsões",
+        hint: "KPIs, histórico e previsões",
+        href: "/analytics",
+        match: "/analytics",
+        icon: BarChart3,
+      },
+      {
         label: "Eu Participo",
         hint: "Portal do Cidadão",
         href: "/participar",
@@ -61,7 +69,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
       },
       {
         label: "Captura ao Vivo",
-        hint: "Dashcam S22 Ultra",
+        hint: "Inspeção viária em tempo real",
         href: "/captura",
         match: "/captura",
         icon: Video,
@@ -73,7 +81,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       {
         label: "Feed de deteções",
-        hint: "Active Learning + R2",
+        hint: "Revisão e melhoria do modelo",
         href: "/detections",
         match: "/detections",
         icon: Cpu,
@@ -86,12 +94,13 @@ const THEME_KEY = "siridl:theme";
 const RAIL_KEY = "siridl:rail";
 
 const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
-  "/map": { title: "Mapa de estado da via", subtitle: "Concelho de Loulé — Deteções YOLOv11s" },
-  "/market": { title: "Mapa de estado da via", subtitle: "Concelho de Loulé — Deteções YOLOv11s" },
+  "/map": { title: "Mapa de estado da via", subtitle: "Concelho de Loulé" },
+  "/market": { title: "Mapa de estado da via", subtitle: "Concelho de Loulé" },
   "/entradas": { title: "Entradas de Anomalias", subtitle: "Gestão e ordens de reparação municipal" },
+  "/analytics": { title: "Analítica e Previsões", subtitle: "Indicadores operacionais, previsões e orçamento" },
   "/participar": { title: "Eu Participo", subtitle: "Portal do Cidadão · Loulé" },
   "/captura": { title: "Captura ao Vivo", subtitle: "Inspeção viária em tempo real" },
-  "/detections": { title: "Feed de Deteções", subtitle: "Active Learning & Cloudflare R2" },
+  "/detections": { title: "Feed de Deteções", subtitle: "Revisão de deteções e melhoria do modelo" },
 };
 
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
@@ -123,7 +132,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         : window.matchMedia("(prefers-color-scheme: dark)").matches;
       document.documentElement.classList.toggle("dark", isDark);
       setDark(isDark);
-      setSidebarOpen(window.localStorage.getItem(RAIL_KEY) !== "closed");
+      const storedRail = window.localStorage.getItem(RAIL_KEY);
+      if (storedRail === "open" || storedRail === "closed") {
+        setSidebarOpen(storedRail === "open");
+      } else {
+        // On compact laptops (768px–1279px), start with the 72px icon rail so the workspace has room.
+        setSidebarOpen(window.innerWidth >= 1280);
+      }
     } catch {
       // storage unavailable — keep defaults
     }
@@ -230,6 +245,12 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
   return (
     <div className="flex h-svh w-full overflow-hidden bg-background text-foreground">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-xl focus:bg-primary focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-primary-foreground focus:shadow-lg"
+      >
+        Saltar para o conteúdo principal
+      </a>
       {/* Desktop Sidebar — styled to match /map cards, inspector, and controls */}
       <aside
         className={cn(
@@ -270,7 +291,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             aria-label={dark ? "Mudar para tema claro" : "Mudar para tema escuro"}
             title={dark ? "Tema claro" : "Tema escuro"}
             className={cn(
-              "overflow-hidden rounded-xl bg-white hover:bg-white/90 dark:bg-input/30 dark:hover:bg-input/50",
+              "overflow-hidden rounded-xl bg-background hover:bg-accent/60 dark:bg-input/30 dark:hover:bg-input/50",
               sidebarOpen ? "w-full justify-start gap-2.5 px-3 text-xs font-medium" : "mx-auto flex",
             )}
           >
@@ -322,7 +343,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 size="sm"
                 onClick={toggleTheme}
                 aria-label={dark ? "Mudar para tema claro" : "Mudar para tema escuro"}
-                className="w-full justify-start gap-2.5 rounded-xl bg-white px-3 text-xs font-medium hover:bg-white/90 dark:bg-input/30 dark:hover:bg-input/50"
+                className="w-full justify-start gap-2.5 rounded-xl bg-background px-3 text-xs font-medium hover:bg-accent/60 dark:bg-input/30 dark:hover:bg-input/50"
               >
                 {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
                 <span>{dark ? "Tema claro" : "Tema escuro"}</span>
@@ -365,7 +386,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           </div>
         </header>
 
-        <main className="min-h-0 min-w-0 max-w-full flex-1 overflow-x-hidden overflow-y-auto p-0">
+        <main id="main-content" tabIndex={-1} className="min-h-0 min-w-0 max-w-full flex-1 overflow-x-hidden overflow-y-auto p-0 focus:outline-none">
           <div className="h-full w-full">{children}</div>
         </main>
       </div>

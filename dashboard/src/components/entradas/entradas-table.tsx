@@ -20,12 +20,15 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
   Download,
   Eye,
   FileText,
   MapPin,
   MoreHorizontal,
   Navigation,
+  Plus,
+  RotateCcw,
   Route,
   Trash2,
   X,
@@ -82,6 +85,9 @@ export interface EntradasTableProps {
   onBulkStatusChange: (ids: string[], nextStatus: EstadoEntrada) => void;
   onDeleteEntry: (id: string) => void;
   onBulkDelete: (ids: string[]) => void;
+  hasActiveFilters?: boolean;
+  onResetFilters?: () => void;
+  onCreateNew?: () => void;
 }
 
 const STATUS_BADGE_CLASSES: Record<EstadoEntrada, string> = {
@@ -125,6 +131,9 @@ export function EntradasTable({
   onBulkStatusChange,
   onDeleteEntry,
   onBulkDelete,
+  hasActiveFilters = false,
+  onResetFilters,
+  onCreateNew,
 }: EntradasTableProps) {
   const router = useRouter();
   const [sorting, setSorting] = React.useState<SortingState>([]);
@@ -175,7 +184,7 @@ export function EntradasTable({
               <button
                 type="button"
                 onClick={() => setPreviewEntry(item)}
-                title="Clique para ver deteção YOLOv11"
+                title="Clique para ver deteção"
                 className="group relative h-9 w-12 shrink-0 overflow-hidden rounded-md border border-border/80 bg-muted shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
               >
                 <img
@@ -198,7 +207,7 @@ export function EntradasTable({
                   </span>
                 </div>
                 <span className="text-xs text-muted-foreground">
-                  YOLOv11 · {(item.confianca * 100).toFixed(1).replace(".", ",")}% conf.
+                  {(item.confianca * 100).toFixed(1).replace(".", ",")}% conf.
                 </span>
               </div>
             </div>
@@ -258,9 +267,9 @@ export function EntradasTable({
         ),
         cell: ({ row }) => {
           const item = row.original;
-          const grav = getGravidade(item.coberturaPct, item.areaEstimadaCm2, item.proximidadeSensivel);
+          const grav = getGravidade(item.coberturaPct, item.proximidadeSensivel);
           const style = SEVERITY_STYLES[grav];
-          const barWidth = Math.min(100, Math.round((item.areaEstimadaCm2 / 4800) * 100));
+          const barWidth = Math.min(100, Math.round((item.coberturaPct / 6.0) * 100));
           return (
             <div className="flex min-w-[165px] flex-col gap-1">
               <div className="flex items-center justify-between gap-2">
@@ -272,20 +281,15 @@ export function EntradasTable({
                 >
                   {grav}
                 </span>
-                <span className="font-mono text-xs font-medium text-foreground">
-                  ~{Math.round(item.areaEstimadaCm2).toLocaleString("pt-PT")} cm²
+                <span className="font-mono text-xs font-medium text-foreground tabular-nums">
+                  {item.coberturaPct.toFixed(2).replace(".", ",")}% cob.
                 </span>
               </div>
-              <div className="flex items-center gap-2">
-                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                  <div
-                    className={cn("h-full rounded-full transition-all", style.bar)}
-                    style={{ width: `${barWidth}%` }}
-                  />
-                </div>
-                <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
-                  {item.areaEstimadaM2.toFixed(2).replace(".", ",")} m²
-                </span>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                <div
+                  className={cn("h-full rounded-full transition-all", style.bar)}
+                  style={{ width: `${barWidth}%` }}
+                />
               </div>
               {item.proximidadeSensivel && (
                 <span
@@ -499,12 +503,12 @@ export function EntradasTable({
     <div className="relative space-y-3">
       {/* Bulk Action Bar */}
       {selectedRows.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/90 px-4 py-2.5 text-sm shadow-sm dark:border-emerald-800/60 dark:bg-emerald-950/60">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/10 px-4 py-2.5 text-sm shadow-sm">
           <div className="flex items-center gap-2.5">
-            <span className="inline-flex size-6 items-center justify-center rounded-full bg-emerald-600 text-xs font-semibold text-white">
+            <span className="inline-flex size-6 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground tabular-nums">
               {selectedRows.length}
             </span>
-            <span className="font-medium text-emerald-950 dark:text-emerald-100">
+            <span className="font-medium text-foreground">
               {selectedRows.length === 1
                 ? "1 registo selecionado"
                 : `${selectedRows.length} registos selecionados`}
@@ -514,7 +518,7 @@ export function EntradasTable({
           <div className="flex flex-wrap items-center gap-2">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button size="sm" variant="outline" className="h-8 border-emerald-300 bg-white dark:bg-card">
+                <Button size="sm" variant="outline" className="h-8 bg-background">
                   Alterar Estado em Massa
                   <ChevronDown className="ml-1.5 size-3.5" />
                 </Button>
@@ -537,7 +541,7 @@ export function EntradasTable({
 
             <Button
               size="sm"
-              className="h-8 bg-emerald-600 text-white hover:bg-emerald-700"
+              className="h-8"
               onClick={() => setRouteOpen(true)}
             >
               <Route className="mr-1.5 size-3.5" />
@@ -547,7 +551,7 @@ export function EntradasTable({
             <Button
               size="sm"
               variant="outline"
-              className="h-8 border-emerald-300 bg-white dark:bg-card"
+              className="h-8 bg-background"
               onClick={() => {
                 exportEntradasToCsv(selectedRows, "siridl-selecionados.csv");
                 toast.success(`${selectedRows.length} registos exportados em CSV`);
@@ -560,7 +564,7 @@ export function EntradasTable({
             <Button
               size="sm"
               variant="outline"
-              className="h-8 border-rose-300 bg-white text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:border-rose-800 dark:bg-card dark:text-rose-400 dark:hover:bg-rose-950/50"
+              className="h-8 border-rose-300 bg-background text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:border-rose-800 dark:text-rose-400 dark:hover:bg-rose-950/50"
               onClick={() => {
                 onBulkDelete(selectedIds);
                 setRowSelection({});
@@ -582,8 +586,233 @@ export function EntradasTable({
         </div>
       )}
 
-      {/* ReUI c-table-8 adapted Data Table */}
-      <div className="w-full overflow-x-auto rounded-xl border border-border bg-card shadow-xs">
+      {/* Mobile Card List (visible on < md viewports) */}
+      <div className="space-y-2.5 md:hidden">
+        {table.getRowModel().rows.length > 0 ? (
+          table.getRowModel().rows.map((row) => {
+            const item = row.original;
+            const grav = getGravidade(
+              item.coberturaPct,
+              item.proximidadeSensivel,
+            );
+            const style = SEVERITY_STYLES[grav];
+            const isIP = item.gestao === "Infraestruturas de Portugal (IP)";
+            const isConcessao = item.gestao === "Concessionária (Via do Infante / Subconcessão)";
+            const jurisdictionBadge = isIP
+              ? `IP • ${item.roadnumber ?? "EN"}`
+              : isConcessao
+                ? `Concessão • ${item.roadnumber ?? "A22"}`
+                : item.classificacaoVia;
+
+            return (
+              <article
+                key={row.id}
+                data-state={row.getIsSelected() && "selected"}
+                className="rounded-xl border border-border bg-card p-3.5 shadow-xs transition-colors data-[state=selected]:border-primary/50 data-[state=selected]:bg-primary/5"
+              >
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Checkbox
+                      checked={row.getIsSelected()}
+                      onCheckedChange={(value) => row.toggleSelected(!!value)}
+                      aria-label={`Selecionar ${item.id}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setPreviewEntry(item)}
+                      title="Ver deteção"
+                      className="relative h-10 w-14 shrink-0 overflow-hidden rounded-md border border-border/80 bg-muted"
+                    >
+                      <img
+                        src={item.imagemUrl}
+                        alt={`${item.tipo} em ${item.rua}`}
+                        style={{ objectPosition: item.thumbPosition }}
+                        className="h-full w-full object-cover"
+                      />
+                    </button>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-sm font-semibold text-foreground">
+                          {item.tipo}
+                        </span>
+                        <span className="rounded border border-border bg-muted/60 px-1.5 py-0.25 font-mono text-[10px] font-medium text-muted-foreground">
+                          #{item.id}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                        {item.rua} · {item.freguesia}
+                      </p>
+                    </div>
+                  </div>
+
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        className={cn(
+                          "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium",
+                          STATUS_BADGE_CLASSES[item.estado],
+                        )}
+                      >
+                        <span>{item.estado}</span>
+                        <ChevronDown className="size-3 opacity-70" />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-44">
+                      <DropdownMenuLabel className="text-xs text-muted-foreground">
+                        Atualizar estado
+                      </DropdownMenuLabel>
+                      <DropdownMenuSeparator />
+                      {ESTADO_LIST.map((st) => (
+                        <DropdownMenuItem
+                          key={st}
+                          onClick={() => {
+                            if (st !== item.estado) {
+                              onStatusChange(item.id, st);
+                              toast.success(`Registo #${item.id} atualizado para "${st}"`);
+                            }
+                          }}
+                          className="flex items-center justify-between text-xs"
+                        >
+                          <span>{st}</span>
+                          {item.estado === st && (
+                            <CheckCircle2 className="size-3.5 text-primary" />
+                          )}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={cn(
+                        "inline-flex items-center rounded-full border px-2 py-0.25 text-[11px] font-semibold",
+                        style.badge,
+                      )}
+                    >
+                      {grav}
+                    </span>
+                    <span className="font-mono text-xs font-medium text-foreground tabular-nums">
+                      {item.coberturaPct.toFixed(2).replace(".", ",")}% cobertura
+                    </span>
+                    <span className="rounded-md border border-border/70 bg-muted/40 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                      {jurisdictionBadge}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-muted-foreground">
+                    {item.ultimaDetecaoLabel} · {item.recorrencia}x
+                  </span>
+                </div>
+
+                {item.proximidadeSensivel && (
+                  <div className="mt-2">
+                    <span className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+                      ⚡ &lt;100m {item.proximidadeSensivel.tipo} ({item.proximidadeSensivel.distanciaM}m)
+                    </span>
+                  </div>
+                )}
+
+                <div className="mt-2.5 flex items-center justify-end gap-1.5 border-t border-border/60 pt-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPreviewEntry(item)}
+                    className="h-8 gap-1.5 text-xs"
+                  >
+                    <Eye className="size-3.5" />
+                    Ver imagem
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    asChild
+                    className="h-8 gap-1.5 text-xs"
+                  >
+                    <Link href={`/?lat=${item.lat}&lng=${item.lng}`}>
+                      <MapPin className="size-3.5" />
+                      Mapa
+                    </Link>
+                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label={`Mais ações para ${item.id}`}>
+                        <MoreHorizontal className="size-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-52">
+                      <DropdownMenuItem
+                        onClick={() => {
+                          exportFichaTecnica(item);
+                          toast.success(`Ficha técnica de #${item.id} exportada`);
+                        }}
+                      >
+                        <FileText className="mr-2 size-4 text-muted-foreground" />
+                        Exportar Ficha
+                      </DropdownMenuItem>
+                      {item.gestao === "Infraestruturas de Portugal (IP)" && (
+                        <DropdownMenuItem
+                          onClick={() => {
+                            exportOficioIP(item);
+                            toast.success(`Ofício técnico para IP (${item.roadnumber ?? "EN125"}) gerado`);
+                          }}
+                        >
+                          <Download className="mr-2 size-4 text-amber-600" />
+                          Gerar Ofício para IP
+                        </DropdownMenuItem>
+                      )}
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        className="text-rose-600 focus:bg-rose-50 focus:text-rose-700 dark:text-rose-400 dark:focus:bg-rose-950/50 dark:focus:text-rose-300"
+                        onClick={() => onDeleteEntry(item.id)}
+                      >
+                        <Trash2 className="mr-2 size-4" />
+                        Eliminar Registo
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              </article>
+            );
+          })
+        ) : (
+          <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-card p-8 text-center">
+            <div className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
+              <ClipboardList className="size-5" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-semibold text-foreground">
+                {hasActiveFilters
+                  ? "Nenhuma anomalia corresponde aos filtros"
+                  : "Ainda não existem anomalias registadas"}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {hasActiveFilters
+                  ? "Experimente ajustar os critérios de pesquisa ou limpar os filtros ativos."
+                  : "Registe uma nova anomalia manualmente ou aguarde deteções em campo."}
+              </p>
+            </div>
+            {hasActiveFilters && onResetFilters ? (
+              <Button variant="outline" size="sm" onClick={onResetFilters} className="gap-1.5">
+                <RotateCcw className="size-3.5" />
+                Limpar filtros
+              </Button>
+            ) : (
+              onCreateNew && (
+                <Button size="sm" onClick={onCreateNew} className="gap-1.5">
+                  <Plus className="size-3.5" />
+                  Novo Registo Manual
+                </Button>
+              )
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Desktop Data Table + Unified Pagination Footer */}
+      <div className="w-full overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+        <div className="hidden w-full overflow-x-auto md:block">
         <Table>
           <TableHeader className="bg-muted/40 [&_tr]:border-b [&_tr]:border-border/70">
             {table.getHeaderGroups().map((headerGroup) => (
@@ -607,7 +836,7 @@ export function EntradasTable({
                 <TableRow
                   key={row.id}
                   data-state={row.getIsSelected() && "selected"}
-                  className="transition-colors hover:bg-emerald-50/40 data-[state=selected]:bg-emerald-50/70 dark:hover:bg-emerald-950/20 dark:data-[state=selected]:bg-emerald-950/35"
+                  className="transition-colors hover:bg-muted/50 data-[state=selected]:bg-primary/10"
                 >
                   {row.getVisibleCells().map((cell) => (
                     <TableCell
@@ -621,13 +850,43 @@ export function EntradasTable({
               ))
             ) : (
               <TableRow>
-                <TableCell colSpan={columns.length} className="h-32 text-center text-sm text-muted-foreground">
-                  Nenhuma anomalia encontrada com os filtros atuais.
+                <TableCell colSpan={columns.length} className="h-44 text-center">
+                  <div className="mx-auto flex max-w-sm flex-col items-center justify-center gap-2.5 py-4">
+                    <div className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                      <ClipboardList className="size-5" />
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold text-foreground">
+                        {hasActiveFilters
+                          ? "Nenhuma anomalia corresponde aos filtros"
+                          : "Ainda não existem anomalias registadas"}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {hasActiveFilters
+                          ? "Ajuste a pesquisa ou limpe os filtros para ver todas as entradas."
+                          : "Adicione um novo registo manual para iniciar o acompanhamento."}
+                      </p>
+                    </div>
+                    {hasActiveFilters && onResetFilters ? (
+                      <Button variant="outline" size="sm" onClick={onResetFilters} className="mt-1 gap-1.5">
+                        <RotateCcw className="size-3.5" />
+                        Limpar filtros
+                      </Button>
+                    ) : (
+                      onCreateNew && (
+                        <Button size="sm" onClick={onCreateNew} className="mt-1 gap-1.5">
+                          <Plus className="size-3.5" />
+                          Novo Registo Manual
+                        </Button>
+                      )
+                    )}
+                  </div>
                 </TableCell>
               </TableRow>
             )}
           </TableBody>
         </Table>
+        </div>
 
         {/* Pagination Footer */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/20 px-4 py-2.5 text-xs text-muted-foreground">
@@ -727,7 +986,6 @@ export function EntradasTable({
                       SEVERITY_STYLES[
                         getGravidade(
                           previewEntry.coberturaPct,
-                          previewEntry.areaEstimadaCm2,
                           previewEntry.proximidadeSensivel,
                         )
                       ].stroke
@@ -745,7 +1003,6 @@ export function EntradasTable({
                       SEVERITY_STYLES[
                         getGravidade(
                           previewEntry.coberturaPct,
-                          previewEntry.areaEstimadaCm2,
                           previewEntry.proximidadeSensivel,
                         )
                       ].stroke,
@@ -758,16 +1015,15 @@ export function EntradasTable({
 
               <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-muted/30 p-3 text-xs sm:grid-cols-4">
                 <div>
-                  <p className="text-muted-foreground">Confiança YOLOv11</p>
+                  <p className="text-muted-foreground">Confiança</p>
                   <p className="mt-0.5 font-mono font-semibold text-foreground">
                     {(previewEntry.confianca * 100).toFixed(1).replace(".", ",")}%
                   </p>
                 </div>
                 <div>
-                  <p className="text-muted-foreground">Área (Homografia BEV)</p>
-                  <p className="mt-0.5 font-mono font-semibold text-foreground">
-                    ~{Math.round(previewEntry.areaEstimadaCm2).toLocaleString("pt-PT")} cm² (
-                    {previewEntry.areaEstimadaM2.toFixed(2).replace(".", ",")} m²)
+                  <p className="text-muted-foreground">Cobertura na imagem</p>
+                  <p className="mt-0.5 font-mono font-semibold text-foreground tabular-nums">
+                    {previewEntry.coberturaPct.toFixed(2).replace(".", ",")}%
                   </p>
                 </div>
                 <div>
@@ -804,7 +1060,6 @@ export function EntradasTable({
                 </Button>
                 <Button
                   size="sm"
-                  className="bg-emerald-600 text-white hover:bg-emerald-700"
                   asChild
                 >
                   <Link href={`/?lat=${previewEntry.lat}&lng=${previewEntry.lng}`}>
@@ -846,7 +1101,7 @@ export function EntradasTable({
                       {item.rua} <span className="text-muted-foreground">(#{item.id})</span>
                     </p>
                     <p className="text-muted-foreground">
-                      {item.freguesia} · {item.tipo} · ~{item.areaEstimadaM2.toFixed(2).replace(".", ",")} m²
+                      {item.freguesia} · {item.tipo}
                     </p>
                   </div>
                 </div>
@@ -872,7 +1127,6 @@ export function EntradasTable({
             </Button>
             <Button
               size="sm"
-              className="bg-emerald-600 text-white hover:bg-emerald-700"
               onClick={() => {
                 onBulkStatusChange(selectedIds, "Agendado");
                 toast.success(`Equipa agendada para ${selectedIds.length} pontos`);

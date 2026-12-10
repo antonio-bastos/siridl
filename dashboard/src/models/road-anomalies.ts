@@ -5,7 +5,7 @@
  * (Quarteira, Vilamoura, Loulé, Almancil, Boliqueime).
  *
  * Core metric: `severity_index` (integer `Math.round(area_pct * 100)`, e.g. 2.45% -> 245)
- * derived from YOLOv11 bounding box `area_pct`, `confidence`, and estimated cavity area in cm².
+ * derived from YOLOv11 bounding box `area_pct` and `confidence`.
  *
  * Severity bands (`SeverityBand`):
  * - `low` -> **Gravidade Baixa** (bottom quartile, green `--status-good`)
@@ -76,8 +76,6 @@ export interface RoadAnomaly {
   patrol_passes: number;
   /** Road hierarchy class ("EN125", "EM527", "Av. Marginal", "Urb. Arterial", "Rua Local") */
   road_class: string;
-  /** Estimated defect surface area in cm² */
-  cavity_area_cm2: number;
   /** Road lane width affected in cm */
   lane_width_cm: number;
   district: string;
@@ -94,7 +92,6 @@ export interface RoadAnomaly {
   /** YOLOv11 primary detection metadata */
   confidence: number;
   area_pct: number;
-  depth_cm: number;
   speed_ms: { preprocess: number; inference: number; postprocess: number };
   image_url: string;
   image_width: number;
@@ -179,7 +176,6 @@ export const quartileDialPosition = (
 export const severityDialPosition = (severityIndex: number, q: Quartiles) => quartileDialPosition(severityIndex, q);
 
 export interface AssessedAnomaly extends RoadAnomaly {
-  surface_cm2: number;
   days_open: number;
   /** Severity Index (`Math.round(area_pct * 100)`, e.g. 2.45% -> 245) */
   severity_index?: number;
@@ -253,10 +249,9 @@ export const assessSector = (
   const now = Date.now();
 
   const measure = (row: RoadAnomaly): AssessedAnomaly => {
-    const surface_cm2 = Math.max(1, Math.round(row.cavity_area_cm2));
     const days_open = Math.max(0, Math.floor((now - new Date(row.first_seen_at).getTime()) / 86_400_000));
     const severity_index = Math.round(row.area_pct * 100);
-    return { ...row, surface_cm2, days_open, severity_index };
+    return { ...row, days_open, severity_index };
   };
 
   const measuredRows = anomalies.map(measure);
@@ -347,11 +342,11 @@ export const roadClassQuartiles = (rows: AssessedAnomaly[], roadClass: string) =
 const SIZE_BANDS = [0.25, 0.45];
 const MAX_SIMILAR = 5;
 
-export const similarAnomaliesFor = (rows: AssessedAnomaly[], surfaceCm2: number, roadClass?: string) => {
-  const pool = countedOf(rows, roadClass).filter((row) => row.surface_cm2 > 0);
-  const near = (band: number) => pool.filter((row) => Math.abs(row.surface_cm2 - surfaceCm2) <= surfaceCm2 * band);
+export const similarAnomaliesFor = (rows: AssessedAnomaly[], areaPct: number, roadClass?: string) => {
+  const pool = countedOf(rows, roadClass).filter((row) => row.area_pct > 0);
+  const near = (band: number) => pool.filter((row) => Math.abs(row.area_pct - areaPct) <= areaPct * band);
   const found = near(SIZE_BANDS[0]).length >= MIN_SAMPLE ? near(SIZE_BANDS[0]) : near(SIZE_BANDS[1]);
-  return found.sort((a, b) => Math.abs(a.surface_cm2 - surfaceCm2) - Math.abs(b.surface_cm2 - surfaceCm2)).slice(0, MAX_SIMILAR);
+  return found.sort((a, b) => Math.abs(a.area_pct - areaPct) - Math.abs(b.area_pct - areaPct)).slice(0, MAX_SIMILAR);
 };
 
 /* ------------------------------------------------------------------ */
@@ -521,8 +516,6 @@ export interface AnomalyFilters {
   roadClasses: string[];
   statuses: RepairStatus[];
   patrolKinds: PatrolUnitKind[];
-  areaMin?: number;
-  areaMax?: number;
   confidenceMin?: number;
   confidenceMax?: number;
   passesMin?: number;
@@ -542,8 +535,6 @@ export const anomalyFiltersKey = (f: AnomalyFilters) =>
     f.roadClasses.join(","),
     f.statuses.join(","),
     f.patrolKinds.join(","),
-    f.areaMin ?? "",
-    f.areaMax ?? "",
     f.confidenceMin ?? "",
     f.confidenceMax ?? "",
     f.passesMin ?? "",
@@ -561,9 +552,7 @@ export type AnomalyPoint = Pick<
   | "road_class"
   | "repair_status"
   | "patrol_kind"
-  | "cavity_area_cm2"
   | "area_pct"
-  | "depth_cm"
   | "confidence"
   | "detection_count"
   | "patrol_passes"
@@ -587,7 +576,6 @@ export const matchesAnomalyFilters = (
     | "repair_status"
     | "patrol_kind"
     | "road_class"
-    | "cavity_area_cm2"
     | "confidence"
     | "patrol_passes"
     | "first_seen_at"
@@ -599,7 +587,6 @@ export const matchesAnomalyFilters = (
   (!f.statuses.length || f.statuses.includes(row.repair_status)) &&
   (!f.patrolKinds.length || f.patrolKinds.includes(row.patrol_kind)) &&
   (!f.roadClasses.length || f.roadClasses.includes(row.road_class)) &&
-  within(row.cavity_area_cm2, f.areaMin, f.areaMax) &&
   within(Math.round(row.confidence * 100), f.confidenceMin, f.confidenceMax) &&
   (f.passesMin === undefined || row.patrol_passes >= f.passesMin) &&
   (f.detectedWithinDays === undefined || Date.parse(row.first_seen_at) >= now - f.detectedWithinDays * DAY_MS);
@@ -608,7 +595,6 @@ export type AnomalyFilterGroup =
   | "types"
   | "roadClasses"
   | "statuses"
-  | "area"
   | "confidence"
   | "passes"
   | "patrolKinds"
@@ -618,7 +604,6 @@ const GROUP_CLEARED: Record<AnomalyFilterGroup, Partial<AnomalyFilters>> = {
   types: { types: [] },
   roadClasses: { roadClasses: [] },
   statuses: { statuses: [] },
-  area: { areaMin: undefined, areaMax: undefined },
   confidence: { confidenceMin: undefined, confidenceMax: undefined },
   passes: { passesMin: undefined },
   patrolKinds: { patrolKinds: [] },
@@ -635,7 +620,6 @@ export const groupedNumber = (n: number, options?: Intl.NumberFormatOptions) =>
 
 export const formatAreaPct = (pts: number) => `${(pts / 100).toFixed(2)}%`;
 
-const cm2Label = (n: number) => `${groupedNumber(n)} cm²`;
 const confLabel = (n: number) => `${n}%`;
 
 const rangeLabel = (min: number | undefined, max: number | undefined, format: (n: number) => string) =>
@@ -660,10 +644,8 @@ export const activeFilterChips = (f?: AnomalyFilters | null): { group: AnomalyFi
   if (types.length) chips.push({ group: "types", label: listLabel(ANOMALY_TYPE_OPTIONS, types) });
   if (roadClasses.length) chips.push({ group: "roadClasses", label: roadClasses.join(", ") });
   if (statuses.length) chips.push({ group: "statuses", label: listLabel(REPAIR_STATUS_OPTIONS, statuses) });
-  if (f.areaMin !== undefined || f.areaMax !== undefined)
-    chips.push({ group: "area", label: `Cavidade ${rangeLabel(f.areaMin, f.areaMax, cm2Label)}` });
   if (f.confidenceMin !== undefined || f.confidenceMax !== undefined)
-    chips.push({ group: "confidence", label: `YOLOv11 ${rangeLabel(f.confidenceMin, f.confidenceMax, confLabel)}` });
+    chips.push({ group: "confidence", label: `SIRIDL ${rangeLabel(f.confidenceMin, f.confidenceMax, confLabel)}` });
   if (f.passesMin !== undefined) chips.push({ group: "passes", label: `${f.passesMin}+ passagens` });
   if (patrolKinds.length) chips.push({ group: "patrolKinds", label: listLabel(PATROL_UNIT_OPTIONS, patrolKinds) });
   if (f.detectedWithinDays !== undefined) chips.push({ group: "detected", label: `Detetado · ${f.detectedWithinDays}d` });
@@ -717,8 +699,6 @@ export const anomalyFiltersFromParams = (params: URLSearchParams): AnomalyFilter
   ),
   statuses: listParam(params, PARAM_KEYS.statuses, REPAIR_STATUS_OPTIONS),
   patrolKinds: listParam(params, PARAM_KEYS.patrolKinds, PATROL_UNIT_OPTIONS),
-  areaMin: numberParam(params, PARAM_KEYS.areaMin),
-  areaMax: numberParam(params, PARAM_KEYS.areaMax),
   confidenceMin: numberParam(params, PARAM_KEYS.confidenceMin),
   confidenceMax: numberParam(params, PARAM_KEYS.confidenceMax),
   passesMin: numberParam(params, PARAM_KEYS.passesMin),
@@ -733,7 +713,6 @@ export const SECTOR_AUDIT_KIND_LABEL: Record<SectorAuditKind, string> = {
 };
 
 export interface TriageTarget {
-  area_cm2?: number;
   road_class: string;
   lat?: number;
   lng?: number;
@@ -786,7 +765,7 @@ export const sectorAuditParams = (
     }
   }
 
-  const numbers = ["areaMin", "areaMax", "confidenceMin", "confidenceMax", "passesMin", "detectedWithinDays"] as const;
+  const numbers = ["confidenceMin", "confidenceMax", "passesMin", "detectedWithinDays"] as const;
   for (const name of numbers) {
     if (f && f[name] !== undefined) {
       params.set(PARAM_KEYS[name], String(f[name]));
@@ -906,7 +885,7 @@ const LOCAL_RADII_M = [300, 600];
 const MIN_TREND = 4;
 
 const trendOf = (counted: Counted[]) => {
-  const points = counted.filter((r) => r.surface_cm2 > 0).map((r) => [Math.log(r.surface_cm2), r.severity_index] as const);
+  const points = counted.filter((r) => r.area_pct > 0).map((r) => [Math.log(r.area_pct), r.severity_index] as const);
   if (points.length < MIN_TREND) return null;
   const mx = points.reduce((s, [x]) => s + x, 0) / points.length;
   const my = points.reduce((s, [, y]) => s + y, 0) / points.length;
@@ -916,7 +895,7 @@ const trendOf = (counted: Counted[]) => {
   return { a: my - b * mx, b };
 };
 
-export const trendAt = (trend: { a: number; b: number }, surfaceCm2: number) => trend.a + trend.b * Math.log(surfaceCm2);
+export const trendAt = (trend: { a: number; b: number }, areaPct: number) => trend.a + trend.b * Math.log(areaPct);
 
 export const anomalyStanding = (row: AssessedAnomaly, assessment: SectorAssessment): AnomalyStanding => {
   const q = assessment.quartiles;
@@ -948,7 +927,7 @@ export const anomalyStanding = (row: AssessedAnomaly, assessment: SectorAssessme
   }
 
   const fit = trendOf(counted);
-  const expected = fit && row.surface_cm2 > 0 ? trendAt(fit, row.surface_cm2) : undefined;
+  const expected = fit && row.area_pct > 0 ? trendAt(fit, row.area_pct) : undefined;
   const trend =
     fit && expected !== undefined && expected > 0 && own !== undefined
       ? { ...fit, expected: Math.round(expected), off: own / expected - 1 }
@@ -1024,17 +1003,8 @@ export const anomalyFacts = (
     add(
       "confidence",
       90,
-      `${(row.confidence * 100).toFixed(1)}% de confiança YOLOv11`,
+      `${(row.confidence * 100).toFixed(1)}% de confiança`,
       ` — validado em ${row.patrol_passes} passagens independentes de patrulha.`,
-    );
-  }
-
-  if (row.depth_cm >= 7) {
-    add(
-      "size",
-      86,
-      `Profundidade estimada de ${row.depth_cm.toFixed(1)} cm`,
-      ` em ${row.road_class} (área de ${groupedNumber(row.cavity_area_cm2)} cm²).`,
     );
   }
 

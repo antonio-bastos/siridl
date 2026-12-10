@@ -108,8 +108,8 @@ export const AnomalyDetail: React.FC<AnomalyDetailProps> = ({
   const standing = React.useMemo(() => anomalyStanding(row, assessment), [row, assessment]);
   const facts = React.useMemo(() => anomalyFacts(row, assessment, standing), [row, assessment, standing]);
   const similar = React.useMemo(
-    () => similarAnomaliesFor(assessment.rows.filter((r) => r.id !== row.id), row.surface_cm2, row.road_class),
-    [assessment.rows, row.id, row.road_class, row.surface_cm2],
+    () => similarAnomaliesFor(assessment.rows.filter((r) => r.id !== row.id), row.area_pct, row.road_class),
+    [assessment.rows, row.id, row.road_class, row.area_pct],
   );
   const roadClassStats = React.useMemo(
     () => roadClassQuartiles(assessment.rows, row.road_class),
@@ -201,7 +201,6 @@ export const AnomalyDetail: React.FC<AnomalyDetailProps> = ({
         </div>
       </motion.section>
 
-      {/* Visual Capture Frame + YOLOv11 Bounding Box Overlay */}
       <motion.section {...(reduceMotion ? {} : rise(0.04))} className="space-y-2">
         <div className="relative overflow-hidden rounded-xl border border-border/80 bg-muted/40">
           {row.image_url && !imgError ? (
@@ -209,7 +208,7 @@ export const AnomalyDetail: React.FC<AnomalyDetailProps> = ({
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={row.image_url}
-                alt={`Captura YOLOv11 — ${row.street}`}
+                alt={`Captura — ${row.street}`}
                 className="h-full w-full object-cover"
                 onError={() => setImgError(true)}
               />
@@ -267,7 +266,7 @@ export const AnomalyDetail: React.FC<AnomalyDetailProps> = ({
                   Frame {row.image_width}×{row.image_height}
                 </span>
                 <span className="font-mono tabular-nums text-teal-200">
-                  YOLO {(row.confidence * 100).toFixed(1)}% · {formatAreaPct(row.area_pct)}
+                  Confiança: {(row.confidence * 100).toFixed(1)}% · {formatAreaPct(row.area_pct)}
                 </span>
               </div>
             </div>
@@ -289,7 +288,7 @@ export const AnomalyDetail: React.FC<AnomalyDetailProps> = ({
           <div className="flex items-center justify-between gap-2 rounded-lg border bg-background px-3 py-1.5 elev-1 dark:border-input dark:bg-input/30">
             <span className="text-[11px] text-muted-foreground">
               {row.detections.length} {row.detections.length === 1 ? "caixa detetada" : "caixas detetadas"} ·{" "}
-              {totalSpeedMs > 0 ? `${totalSpeedMs.toFixed(1)} ms` : "YOLOv11"}
+              {totalSpeedMs > 0 ? `${totalSpeedMs.toFixed(1)} ms` : ""}
             </span>
             <button
               type="button"
@@ -297,7 +296,7 @@ export const AnomalyDetail: React.FC<AnomalyDetailProps> = ({
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border bg-background px-2 py-1 text-[11px] font-medium text-foreground elev-1 transition-colors hover:bg-accent hover:text-accent-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50"
             >
               {showDetections ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
-              Alternar caixas delimitadoras YOLOv11
+              Alternar caixas delimitadoras
             </button>
           </div>
         )}
@@ -313,30 +312,6 @@ export const AnomalyDetail: React.FC<AnomalyDetailProps> = ({
           <div className="mt-1 flex items-baseline gap-1.5">
             <span className="text-xl font-semibold tabular-nums text-foreground">{severityIndex}</span>
             <span className="text-[11px] text-muted-foreground">({formatAreaPct(row.area_pct)})</span>
-          </div>
-        </div>
-
-        <div className="rounded-xl border bg-background p-3 elev-1 dark:border-input dark:bg-input/30">
-          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-            <Ruler className="size-3.5 text-primary" />
-            Área da Cavidade
-          </div>
-          <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-xl font-semibold tabular-nums text-foreground">
-              {groupedNumber(row.cavity_area_cm2)}
-            </span>
-            <span className="text-[11px] text-muted-foreground">cm²</span>
-          </div>
-        </div>
-
-        <div className="rounded-xl border bg-background p-3 elev-1 dark:border-input dark:bg-input/30">
-          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-            <Activity className="size-3.5 text-amber-500" />
-            Profundidade Est.
-          </div>
-          <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-xl font-semibold tabular-nums text-foreground">{row.depth_cm.toFixed(1)}</span>
-            <span className="text-[11px] text-muted-foreground">cm</span>
           </div>
         </div>
 

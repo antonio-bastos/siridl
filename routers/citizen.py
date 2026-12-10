@@ -23,12 +23,11 @@ from services.r2_storage import upload_object
 from services.spatial_enrichment import enrich_anomaly_location
 from services.supabase_db import get_database_url, register_media_asset
 from spatial_vision import (
-    HomographyAreaEstimator,
     TrackDeduplicator,
     apply_spatial_priority_boost,
     check_image_quality_gate,
     compute_roi_sharpness,
-    severity_from_area_cm2,
+    severity_from_coverage,
     snap_to_road_network,
 )
 
@@ -219,7 +218,6 @@ def _persist_anomaly_postgis(
     bbox: dict[str, Any],
     description: Optional[str],
     source: str,
-    estimated_area_cm2: float = 0.0,
     sharpness_score: float = 0.0,
     frames_tracked: int = 1,
     asset_meta: Optional[dict[str, Any]] = None,
@@ -300,7 +298,6 @@ def _persist_anomaly_postgis(
                         times_detected = times_detected + 1,
                         frames_tracked = GREATEST(frames_tracked, %(frames_tracked)s),
                         confidence = GREATEST(confidence, %(confidence)s),
-                        estimated_area_cm2 = GREATEST(estimated_area_cm2, %(estimated_area_cm2)s),
                         sharpness_score = GREATEST(sharpness_score, %(sharpness_score)s),
                         severity = %(severity)s,
                         base_severity = COALESCE(base_severity, %(base_severity)s),
@@ -316,7 +313,6 @@ def _persist_anomaly_postgis(
                         "id": existing["id"],
                         "frames_tracked": frames_tracked,
                         "confidence": confidence,
-                        "estimated_area_cm2": estimated_area_cm2,
                         "sharpness_score": sharpness_score,
                         "severity": final_severity,
                         "base_severity": priority_info["base_severity"],
@@ -361,7 +357,6 @@ def _persist_anomaly_postgis(
                     "base_severity": priority_info["base_severity"],
                     "proximity_boost": priority_info["proximity_boost"],
                     "nearby_poi": nearby_poi,
-                    "estimated_area_cm2": estimated_area_cm2,
                     "sharpness_score": sharpness_score,
                     "frames_tracked": frames_tracked,
                 }
@@ -375,7 +370,6 @@ def _persist_anomaly_postgis(
                     title,
                     confidence,
                     coverage_pct,
-                    estimated_area_cm2,
                     sharpness_score,
                     base_severity,
                     severity,
@@ -413,7 +407,6 @@ def _persist_anomaly_postgis(
                     %(title)s,
                     %(confidence)s,
                     %(coverage_pct)s,
-                    %(estimated_area_cm2)s,
                     %(sharpness_score)s,
                     %(base_severity)s,
                     %(severity)s,
@@ -454,7 +447,6 @@ def _persist_anomaly_postgis(
                     "title": f"{anomaly_type} · {street_name}",
                     "confidence": confidence,
                     "coverage_pct": coverage_pct,
-                    "estimated_area_cm2": estimated_area_cm2,
                     "sharpness_score": sharpness_score,
                     "base_severity": priority_info["base_severity"],
                     "severity": final_severity,
@@ -519,7 +511,6 @@ def _persist_anomaly_postgis(
                 "base_severity": priority_info["base_severity"],
                 "proximity_boost": priority_info["proximity_boost"],
                 "nearby_poi": nearby_poi,
-                "estimated_area_cm2": estimated_area_cm2,
                 "sharpness_score": sharpness_score,
                 "frames_tracked": frames_tracked,
             }
@@ -537,7 +528,6 @@ def _persist_anomaly_local(
     bbox: dict[str, Any],
     description: Optional[str],
     source: str,
-    estimated_area_cm2: float = 0.0,
     sharpness_score: float = 0.0,
     frames_tracked: int = 1,
     deduplicate: bool = True,
@@ -579,10 +569,6 @@ def _persist_anomaly_local(
                 photos = item.setdefault("evidence_photos", [])
                 photos.append(image_rel_path)
                 item["confidence"] = max(float(item.get("confidence", 0.0)), confidence)
-                item["estimated_area_cm2"] = max(
-                    float(item.get("estimated_area_cm2", 0.0)),
-                    estimated_area_cm2,
-                )
                 item["sharpness_score"] = max(
                     float(item.get("sharpness_score", 0.0)),
                     sharpness_score,
@@ -614,7 +600,6 @@ def _persist_anomaly_local(
                     "base_severity": priority_info["base_severity"],
                     "proximity_boost": priority_info["proximity_boost"],
                     "nearby_poi": nearby_poi,
-                    "estimated_area_cm2": item["estimated_area_cm2"],
                     "sharpness_score": item["sharpness_score"],
                     "frames_tracked": frames_tracked,
                 }
@@ -625,7 +610,6 @@ def _persist_anomaly_local(
             "anomaly_type": anomaly_type,
             "confidence": round(confidence, 4),
             "coverage_pct": round(coverage_pct, 3),
-            "estimated_area_cm2": round(estimated_area_cm2, 1),
             "sharpness_score": round(sharpness_score, 3),
             "base_severity": priority_info["base_severity"],
             "severity": final_severity,
@@ -685,7 +669,6 @@ def _persist_anomaly_local(
             "base_severity": priority_info["base_severity"],
             "proximity_boost": priority_info["proximity_boost"],
             "nearby_poi": nearby_poi,
-            "estimated_area_cm2": round(estimated_area_cm2, 1),
             "sharpness_score": round(sharpness_score, 3),
             "frames_tracked": frames_tracked,
         }
@@ -811,12 +794,8 @@ async def report_photo(
         "x2": best_det["x2"],
         "y2": best_det["y2"],
     }
-    h_img, w_img = frame_bgr.shape[:2]
-    estimated_area_cm2 = HomographyAreaEstimator.estimate_bbox_area_cm2(
-        bbox, w_img, h_img, coverage_pct
-    )
     sharpness_score = compute_roi_sharpness(frame_bgr, bbox)
-    base_severity = severity_from_area_cm2(estimated_area_cm2, coverage_pct)
+    base_severity = severity_from_coverage(coverage_pct)
     anomaly_type = _resolve_anomaly_label(category)
 
     sanitized_bgr = _blur_privacy_regions(frame_bgr)
@@ -834,7 +813,6 @@ async def report_photo(
         bbox=bbox,
         description=description,
         source="citizen_eu_participo",
-        estimated_area_cm2=estimated_area_cm2,
         sharpness_score=sharpness_score,
         asset_meta=stored_img.get("asset_meta"),
     )
@@ -850,14 +828,13 @@ async def report_photo(
         "message": (
             f"Anomalia confirmada: {anomaly_type} "
             f"({float(best_det['confidence']) * 100:.0f}% confiança) • "
-            f"~{estimated_area_cm2:.0f} cm² • Gravidade {final_severity}"
+            f"Gravidade {final_severity}"
             f"{poi_note} • Registado em {persisted['street_name']}"
         ),
         "anomaly_id": persisted["anomaly_id"],
         "anomaly_type": anomaly_type,
         "confidence": round(float(best_det["confidence"]), 4),
         "coverage_pct": round(coverage_pct, 3),
-        "estimated_area_cm2": estimated_area_cm2,
         "sharpness_score": sharpness_score,
         "base_severity": persisted.get("base_severity", base_severity),
         "severity": final_severity,
@@ -1057,16 +1034,12 @@ def _process_video_job(
                     x1, y1, x2, y2 = coords
                     bbox = {"x1": x1, "y1": y1, "x2": x2, "y2": y2}
                     coverage_pct = ((x2 - x1) * (y2 - y1) / frame_area) * 100.0
-                    area_cm2 = HomographyAreaEstimator.estimate_bbox_area_cm2(
-                        bbox, w, h, coverage_pct
-                    )
                     deduplicator.update_track(
                         int(tid),
                         frame_bgr=frame_bgr,
                         bbox=bbox,
                         confidence=float(conf_val),
                         area_pct=coverage_pct,
-                        area_cm2=area_cm2,
                         lat=lat,
                         lng=lng,
                         timestamp_s=timestamp_s,
@@ -1080,10 +1053,7 @@ def _process_video_job(
             sanitized = _blur_privacy_regions(cluster["frame"])
             filename = f"video_{job_id}_track_{tid}.jpg"
             stored_img = _store_evidence_image_r2(sanitized, filename, quality=88)
-            base_sev = severity_from_area_cm2(
-                cluster["area_cm2"],
-                cluster["coverage_pct"],
-            )
+            base_sev = severity_from_coverage(cluster["coverage_pct"])
             saved = _persist_anomaly(
                 anomaly_type="Buraco no Pavimento",
                 confidence=cluster["confidence"],
@@ -1098,7 +1068,6 @@ def _process_video_job(
                     f"(Track #{tid} • {cluster['frames_seen']} fotogramas analisados)."
                 ),
                 source="citizen_video_audit",
-                estimated_area_cm2=cluster["area_cm2"],
                 sharpness_score=cluster["sharpness"],
                 frames_tracked=cluster["frames_seen"],
                 asset_meta=stored_img.get("asset_meta"),

@@ -2,7 +2,7 @@
 
 import React from "react";
 import dynamic from "next/dynamic";
-import { AlertTriangle, Clock, Flame, MapPin, Route, SlidersHorizontal, Smartphone } from "lucide-react";
+import { AlertTriangle, Clock, Flame, MapPin, Minimize2, RotateCcw, Route, SlidersHorizontal, Smartphone } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/reui/badge";
 import { Button } from "@/components/ui/button";
@@ -88,8 +88,6 @@ const toAnomalyPoint = (row: RoadAnomaly): AnomalyPoint => ({
   severity_index: Math.round(row.area_pct * 100),
   area_pct: row.area_pct,
   confidence: row.confidence,
-  cavity_area_cm2: row.cavity_area_cm2,
-  depth_cm: row.depth_cm,
   anomaly_type: row.anomaly_type,
   road_class: row.road_class,
   repair_status: row.repair_status,
@@ -112,6 +110,7 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
   onOpenAnomalyChange,
 }) => {
   const [anomalies, setAnomalies] = React.useState<RoadAnomaly[]>(initialAnomalies);
+  const [loadingDetections, setLoadingDetections] = React.useState(initialAnomalies.length === 0);
   const [statusOverrides, setStatusOverrides] = React.useState<Map<number, RepairStatus>>(() => new Map());
   const [selection, setSelection] = React.useState<SectorSelection>(initialAudit.selection);
   const [filters, setFilters] = React.useState<AnomalyFilters>(
@@ -143,6 +142,9 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
   const [panelOpen, setPanelOpen] = React.useState(true);
   const [panelTab, setPanelTab] = React.useState<InspectorPanelTab>("overview");
   const [panelWidth, setPanelWidth] = useInspectorPanelWidth();
+  const [footCover, setFootCover] = React.useState(0);
+  const [isMapFullscreen, setIsMapFullscreen] = React.useState(false);
+  const mapContainerRef = React.useRef<HTMLDivElement | null>(null);
 
   const [hoveredId, setHoveredId] = React.useState<number | null>(null);
   const [pickedAnomalyId, setPickedAnomalyId] = React.useState<number | null>(initialAnomalyId);
@@ -163,18 +165,79 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
   const [roadInspection, setRoadInspection] = React.useState<RoadInspection | null>(null);
   const roadAbortRef = React.useRef<AbortController | null>(null);
 
+  const toggleMapFullscreen = React.useCallback(async () => {
+    const el = mapContainerRef.current;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        setIsMapFullscreen(false);
+        return;
+      }
+      if (el && document.fullscreenEnabled && typeof el.requestFullscreen === "function") {
+        await el.requestFullscreen();
+        setIsMapFullscreen(true);
+        return;
+      }
+    } catch {
+      // Fallback to CSS fullscreen when native Fullscreen API is unavailable (e.g. iOS Safari)
+    }
+    setIsMapFullscreen((prev) => !prev);
+  }, []);
+
+  React.useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement) {
+        setIsMapFullscreen(false);
+      } else if (document.fullscreenElement === mapContainerRef.current) {
+        setIsMapFullscreen(true);
+      }
+    };
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, []);
+
+  // Keyboard shortcuts: "]" toggles the right inspector panel; "f" toggles fullscreen map; "Escape" exits fallback fullscreen.
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && isMapFullscreen && !document.fullscreenElement) {
+        setIsMapFullscreen(false);
+        return;
+      }
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (e.key === "]" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        setPanelOpen((v) => !v);
+      } else if ((e.key === "f" || e.key === "F") && !e.metaKey && !e.ctrlKey && !e.altKey && !filtersOpen) {
+        e.preventDefault();
+        void toggleMapFullscreen();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [filtersOpen, isMapFullscreen, toggleMapFullscreen]);
+
   // Fetch recorded /captura patrol routes and read ?route= query param
   React.useEffect(() => {
     let active = true;
+    let hasRouteParam = false;
     try {
       const params = new URLSearchParams(window.location.search);
       const qRoute = params.get("route");
       if (qRoute) {
+        hasRouteParam = true;
         setSelectedRouteCode(qRoute);
         setWorkspaceMode("routes");
       }
     } catch {
       // ignore
+    }
+    if (
+      typeof window !== "undefined" &&
+      window.innerWidth < 768 &&
+      !initialAnomalyId &&
+      !hasRouteParam
+    ) {
+      setPanelOpen(false);
     }
     fetch("/api/routes")
       .then((res) => (res.ok ? res.json() : null))
@@ -190,27 +253,20 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
     };
   }, []);
 
-  // Fetch live detections emitted by predict.py / /api/detections
+  // Fetch detections from Supabase /api/detections
   React.useEffect(() => {
     let active = true;
     fetch("/api/detections")
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { anomalies?: RoadAnomaly[] } | null) => {
-        if (!active || !data?.anomalies?.length) return;
-        setAnomalies((prev) => {
-          const seen = new Set(prev.map((a) => a.id));
-          const merged = [...prev];
-          for (const item of data.anomalies ?? []) {
-            if (!seen.has(item.id)) {
-              seen.add(item.id);
-              merged.push(item);
-            }
-          }
-          return merged;
-        });
+        if (!active || !Array.isArray(data?.anomalies)) return;
+        setAnomalies(data.anomalies);
       })
       .catch(() => {
-        // Keep initial seeded telemetry if offline
+        // Keep current state if offline
+      })
+      .finally(() => {
+        if (active) setLoadingDetections(false);
       });
     return () => {
       active = false;
@@ -309,9 +365,17 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
     [effectiveAnomalies, selection, filters, selectedRoute, freguesiaFilter, gestaoFilter],
   );
 
+  const effectiveRepairedPool = React.useMemo(
+    () =>
+      repairedPool.length > 0
+        ? repairedPool
+        : effectiveAnomalies.filter((r) => r.repair_status === "repaired"),
+    [repairedPool, effectiveAnomalies],
+  );
+
   const assessment = React.useMemo(
-    () => assessSector(filteredAnomalies, repairedPool, excludedIds),
-    [filteredAnomalies, repairedPool, excludedIds],
+    () => assessSector(filteredAnomalies, effectiveRepairedPool, excludedIds),
+    [filteredAnomalies, effectiveRepairedPool, excludedIds],
   );
 
   const visiblePoints = React.useMemo(
@@ -521,7 +585,29 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
     setFitRevision((n) => n + 1);
   }, []);
 
+  // Close the filters dialog with Escape
+  React.useEffect(() => {
+    if (!filtersOpen) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFiltersOpen(false);
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [filtersOpen]);
+
   const filterCount = activeFilterCount(filters);
+  const hasAnyQuickFilter =
+    freguesiaFilter !== "all" ||
+    gestaoFilter !== "all" ||
+    selectedRouteCode !== "all" ||
+    filterCount > 0;
+
+  const resetAllFilters = React.useCallback(() => {
+    setFreguesiaFilter("all");
+    setGestaoFilter("all");
+    setSelectedRouteCode("all");
+    setFilters(EMPTY_ANOMALY_FILTERS);
+  }, []);
   const filtersSummaryText = anomalyFiltersSummary(filters);
   const areaDisplayLabel =
     locationPreset?.label ?? initialAudit.place ?? "Concelho de Loulé";
@@ -534,13 +620,16 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
   }, [selection]);
 
   const mapCover = React.useMemo<MapCover>(
-    () => ({
-      top: 72,
-      left: 16,
-      right: panelOpen ? inspectorPanelCover(panelWidth) : 16,
-      bottom: 24,
-    }),
-    [panelOpen, panelWidth],
+    () =>
+      isMapFullscreen
+        ? { top: 16, left: 16, right: 16, bottom: 24 }
+        : {
+            top: 72,
+            left: 16,
+            right: panelOpen ? inspectorPanelCover(panelWidth) : 16,
+            bottom: Math.max(24, footCover + 12),
+          },
+    [isMapFullscreen, panelOpen, panelWidth, footCover],
   );
 
   const roadMarkerPin = React.useMemo<RoadMarkerPin | null>(() => {
@@ -595,8 +684,8 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
         value={freguesiaFilter}
         onChange={(e) => setFreguesiaFilter(e.target.value)}
         className={cn(
-          "h-8 shrink-0 rounded-xl border border-border/70 bg-background px-2.5 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30",
-          mobile ? "min-w-[130px]" : "max-w-[165px]",
+          "h-8 cursor-pointer rounded-xl border border-border/70 bg-background px-2 text-xs font-medium text-foreground transition-colors hover:border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+          mobile ? "min-w-[130px] shrink-0" : "min-w-0 flex-1 max-w-[165px]",
         )}
       >
         <option value="all">Freguesia: Todas</option>
@@ -612,8 +701,8 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
         value={gestaoFilter}
         onChange={(e) => setGestaoFilter(e.target.value)}
         className={cn(
-          "h-8 shrink-0 rounded-xl border border-border/70 bg-background px-2.5 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30",
-          mobile ? "min-w-[125px]" : "max-w-[160px]",
+          "h-8 cursor-pointer rounded-xl border border-border/70 bg-background px-2 text-xs font-medium text-foreground transition-colors hover:border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+          mobile ? "min-w-[125px] shrink-0" : "min-w-0 flex-1 max-w-[160px]",
         )}
       >
         <option value="all">Gestão: Todas</option>
@@ -627,8 +716,8 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
         value={selectedRouteCode}
         onChange={(e) => setSelectedRouteCode(e.target.value)}
         className={cn(
-          "h-8 shrink-0 rounded-xl border border-border/70 bg-background px-2.5 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30",
-          mobile ? "min-w-[135px]" : "max-w-[175px]",
+          "h-8 cursor-pointer rounded-xl border border-border/70 bg-background px-2 text-xs font-medium text-foreground transition-colors hover:border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+          mobile ? "min-w-[135px] shrink-0" : "min-w-0 flex-1 max-w-[175px]",
         )}
       >
         <option value="all">
@@ -660,7 +749,16 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
         title="Mostrar ou ocultar o Índice por Freguesia"
       >
         <MapPin className="size-3.5" />
-        <span>{mobile ? "Índice" : "Índice por Freguesia"}</span>
+        <span>
+          {mobile ? (
+            "Índice"
+          ) : (
+            <>
+              <span className="@[760px]:hidden">Índice</span>
+              <span className="hidden @[760px]:inline">Índice por Freguesia</span>
+            </>
+          )}
+        </span>
       </Button>
 
       <Button
@@ -681,6 +779,20 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
           </Badge>
         )}
       </Button>
+
+      {hasAnyQuickFilter && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={resetAllFilters}
+          title="Limpar todos os filtros ativos"
+          className="h-8 shrink-0 gap-1 rounded-xl px-2 text-xs font-medium text-muted-foreground hover:text-foreground whitespace-nowrap"
+        >
+          <RotateCcw className="size-3.5" />
+          <span className="hidden @[860px]:inline">Limpar</span>
+        </Button>
+      )}
     </>
   );
 
@@ -689,26 +801,32 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
       {/* Docked Workspace Control Topbar (stops at the right sidebar boundary on desktop) */}
       <header
         style={{ "--panel-cover": panelOpen ? `${panelWidth}px` : "0px" } as React.CSSProperties}
-        className="z-10 flex shrink-0 flex-col gap-2 border-b border-border/80 bg-card/95 px-3 py-2 backdrop-blur-md sm:px-4 md:mr-[var(--panel-cover)]"
+        className="@container z-10 flex shrink-0 flex-col gap-2 border-b border-border/80 bg-card/95 px-3 py-2 backdrop-blur-md sm:px-4 md:mr-[var(--panel-cover)] @[980px]:flex-row @[980px]:items-center @[980px]:justify-between @[980px]:gap-3"
       >
-        {/* Top Row: Full-width mode slider */}
+        {/* Mode slider (full-width on compact laptops, auto-width on wide desktops) */}
         <SegmentedControl
           value={workspaceMode}
-          className="w-full"
+          className="w-full @[980px]:w-auto @[980px]:shrink-0"
           onChange={handleModeChange}
           options={modeOptions}
         />
 
-        {/* Second Row: Filters & toggles underneath */}
+        {/* Filters & toggles */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 md:hidden">
           {renderFilterControls(true)}
         </div>
-        <div className="hidden flex-wrap items-center gap-2 md:flex">
+        <div className="hidden min-w-0 items-center gap-1.5 md:flex @[980px]:flex-1 @[980px]:justify-end">
           {renderFilterControls(false)}
         </div>
       </header>
 
-      <div className="relative min-h-0 flex-1 overflow-hidden">
+      <div
+        ref={mapContainerRef}
+        className={cn(
+          "relative min-h-0 flex-1 overflow-hidden bg-background",
+          isMapFullscreen && "fixed inset-0 z-[70] h-dvh w-screen",
+        )}
+      >
         {/* Full-bleed Geospatial Map */}
       <AnomalyMap
         center={centerPoint}
@@ -729,6 +847,8 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
         selectedParish={freguesiaFilter}
         routes={visibleMapRoutes}
         selectedRouteCode={selectedRouteCode}
+        isFullscreen={isMapFullscreen}
+        onToggleFullscreen={() => void toggleMapFullscreen()}
         onSelectRoute={(code) => {
           setWorkspaceMode("routes");
           setSelectedRouteCode(code);
@@ -776,6 +896,22 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
           />
         )}
       </div>
+
+      {isMapFullscreen && (
+        <div className="pointer-events-auto absolute top-3 right-3 z-[600] sm:top-4 sm:right-4">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void toggleMapFullscreen()}
+            title="Sair do ecrã inteiro  Esc"
+            className="h-9 gap-1.5 rounded-xl border border-border bg-card/95 px-3 text-xs font-medium text-foreground shadow-lg backdrop-blur-md hover:bg-muted"
+          >
+            <Minimize2 className="size-3.5 text-primary" />
+            <span>Sair do ecrã inteiro</span>
+          </Button>
+        </div>
+      )}
       </div>
 
       {/* Uniform Right-Side Inspector Panel (occupies the full right side on desktop) */}
@@ -788,7 +924,8 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
         summary={panelSummary}
         width={panelWidth}
         onWidth={setPanelWidth}
-        pillTop={68}
+        onFootCover={setFootCover}
+        pillTop={96}
         overviewLabel={
           workspaceMode === "heatmap"
             ? "Mapa Térmico"
@@ -959,7 +1096,7 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
               filtersSummary={filtersSummaryText}
               onEditFilters={() => handleOpenFilters()}
               onResetFilters={() => setFilters(EMPTY_ANOMALY_FILTERS)}
-              loading={false}
+              loading={loadingDetections}
               areaLabel={areaDisplayLabel}
               hoveredId={hoveredId}
               onHover={setHoveredId}
@@ -978,7 +1115,7 @@ export const AnomalyMapWorkspace: React.FC<AnomalyMapWorkspaceProps> = ({
             selection={selection}
             from={centerPoint}
             hasSelection
-            loading={false}
+            loading={loadingDetections}
             hoveredId={hoveredId}
             onHover={setHoveredId}
             onOpen={openAnomaly}

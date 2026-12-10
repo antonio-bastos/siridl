@@ -78,7 +78,6 @@ CREATE TABLE IF NOT EXISTS road_anomalies (
     anomaly_type TEXT NOT NULL,
     confidence DOUBLE PRECISION NOT NULL,
     coverage_pct DOUBLE PRECISION NOT NULL DEFAULT 0.0,
-    estimated_area_cm2 DOUBLE PRECISION NOT NULL DEFAULT 0.0,
     sharpness_score DOUBLE PRECISION NOT NULL DEFAULT 0.0,
     base_severity TEXT,
     severity TEXT NOT NULL CHECK (severity IN ('Baixa', 'Média', 'Crítica')),

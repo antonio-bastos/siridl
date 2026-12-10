@@ -39,7 +39,6 @@ def query_anomalies_mvt(z: int, x: int, y: int) -> tuple[Optional[bytes], str]:
                 COALESCE(ra.parish, 'Loulé') AS parish,
                 COALESCE(ra.gestao, 'Câmara Municipal de Loulé') AS gestao,
                 ROUND(COALESCE(ra.confidence, 0.0)::numeric, 4) AS confidence,
-                ROUND(COALESCE(ra.estimated_area_cm2, 0.0)::numeric, 1) AS estimated_area_cm2,
                 ST_AsMVTGeom(
                     ST_Transform(ra.geom::geometry, 3857),
                     bounds.geom,

@@ -10,19 +10,27 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 export type InspectorPanelTab = "overview" | "anomalies" | "roads";
 
 const INSPECTOR_PANEL_WIDTH = 420;
+const LAPTOP_PANEL_WIDTH = 360;
 const INSPECTOR_PANEL_INSET = 0;
-const MIN_WIDTH = 340;
+const MIN_WIDTH = 320;
 const MAX_WIDTH = 760;
 const WIDTH_KEY = "siridl:inspector-panel-width";
 
-const clampWidth = (width: number) => Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width)));
+const maxWidthForViewport = () => {
+  if (typeof window === "undefined") return MAX_WIDTH;
+  if (window.innerWidth < 1366) return Math.min(MAX_WIDTH, Math.round(window.innerWidth * 0.42));
+  return MAX_WIDTH;
+};
+
+const clampWidth = (width: number) =>
+  Math.round(Math.min(maxWidthForViewport(), Math.max(MIN_WIDTH, width)));
 
 export const inspectorPanelCover = (width: number) => width + INSPECTOR_PANEL_INSET;
 
 const inspectorPanelFrame = (width: number) =>
   ({
     className:
-      "pointer-events-auto absolute inset-y-0 right-0 z-20 flex h-full w-[min(var(--panel-width),100%)] flex-col overflow-hidden border-l bg-card shadow-xl",
+      "pointer-events-auto absolute inset-y-0 right-0 z-20 flex h-full w-[min(var(--panel-width),100%)] flex-col overflow-hidden border-l border-border/80 bg-card",
     style: { "--panel-width": `${width}px` } as React.CSSProperties,
   }) as const;
 
@@ -31,10 +39,19 @@ export const useInspectorPanelWidth = () => {
   React.useEffect(() => {
     try {
       const stored = Number(window.localStorage.getItem(WIDTH_KEY));
-      if (stored > 0) setWidth(clampWidth(stored));
+      if (stored > 0) {
+        setWidth(clampWidth(stored));
+      } else if (window.innerWidth < 1366) {
+        setWidth(clampWidth(LAPTOP_PANEL_WIDTH));
+      }
     } catch {
       // ignore
     }
+    const onResize = () => {
+      setWidth((prev) => clampWidth(prev));
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
   }, []);
   const change = React.useCallback((next: number) => {
     const clamped = clampWidth(next);
@@ -272,7 +289,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 size="icon"
                 className="size-9 shrink-0"
                 aria-label="Ocultar painel"
-                title="Ocultar painel"
+                title="Ocultar painel  ]"
                 onClick={() => onOpenChange(false)}
               >
                 <PanelRightClose className="size-4" />
@@ -287,7 +304,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 size="icon"
                 className="size-9 shrink-0"
                 aria-label="Ocultar painel"
-                title="Ocultar painel"
+                title="Ocultar painel  ]"
                 onClick={() => onOpenChange(false)}
               >
                 <PanelRightClose className="size-4" />
@@ -307,13 +324,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           className="pointer-events-auto absolute top-3 right-3 z-10 max-w-[calc(100%-4.5rem)]"
           style={pillTop === undefined ? undefined : { top: pillTop }}
         >
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-10 max-w-full gap-2 rounded-xl border border-border bg-card/95 px-3 text-xs font-medium text-foreground elev-2 backdrop-blur-md transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-muted hover:text-foreground dark:border-zinc-700 dark:bg-zinc-900/95 dark:text-zinc-100 dark:shadow-black/60 dark:hover:bg-zinc-800"
-            onClick={() => onOpenChange(true)}
-            title="Mostrar painel"
-          >
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-10 max-w-full gap-2 rounded-xl border border-border bg-card/95 px-3 text-xs font-medium text-foreground elev-2 backdrop-blur-md transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-muted hover:text-foreground dark:border-zinc-700 dark:bg-zinc-900/95 dark:text-zinc-100 dark:shadow-black/60 dark:hover:bg-zinc-800"
+              onClick={() => onOpenChange(true)}
+              title="Mostrar painel  ]"
+            >
             <PanelRightOpen className="size-4 shrink-0 text-primary" />
             <span className="sr-only">Mostrar painel:</span>
             <span className="truncate tabular-nums">{summary}</span>

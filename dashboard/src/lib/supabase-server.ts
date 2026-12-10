@@ -10,8 +10,6 @@ export interface DbRoadAnomaly {
   title: string | null;
   confidence: number;
   coverage_pct: number;
-  estimated_area_cm2: number;
-  profundidade_cm: number | null;
   sharpness_score: number;
   base_severity: "Baixa" | "Média" | "Crítica" | null;
   severity: "Baixa" | "Média" | "Crítica";
@@ -93,8 +91,6 @@ interface DbAnomaliaViaRow {
   titulo: string | null;
   confianca: number;
   percentagem_cobertura: number;
-  area_estimada_cm2: number;
-  profundidade_cm: number | null;
   nitidez: number;
   gravidade_base: "Baixa" | "Média" | "Crítica" | null;
   gravidade: "Baixa" | "Média" | "Crítica";
@@ -140,8 +136,6 @@ function mapAnomaliaViaToRoadAnomaly(row: DbAnomaliaViaRow): DbRoadAnomaly {
     title: row.titulo,
     confidence: row.confianca,
     coverage_pct: row.percentagem_cobertura,
-    estimated_area_cm2: row.area_estimada_cm2,
-    profundidade_cm: row.profundidade_cm,
     sharpness_score: row.nitidez,
     base_severity: row.gravidade_base,
     severity: row.gravidade,
@@ -194,8 +188,6 @@ export interface CreateRoadAnomalyInput {
   title?: string;
   confidence?: number;
   coverage_pct?: number;
-  estimated_area_cm2?: number;
-  profundidade_cm?: number | null;
   severity?: "Baixa" | "Média" | "Crítica";
   source?: string;
   repair_status?: "Pendente" | "Agendado" | "Em Reparação" | "Resolvido";
@@ -229,8 +221,6 @@ export async function createRoadAnomaly(input: CreateRoadAnomalyInput): Promise<
     titulo: input.title ?? `${input.anomaly_type} · ${input.street_name}`,
     confianca: input.confidence ?? 1.0,
     percentagem_cobertura: input.coverage_pct ?? 1.5,
-    area_estimada_cm2: input.estimated_area_cm2 ?? 1500,
-    profundidade_cm: input.profundidade_cm ?? null,
     gravidade: input.severity ?? "Média",
     origem: input.source ?? "manual_office",
     estado_revisao: "approved",

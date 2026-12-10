@@ -21,12 +21,11 @@ from routers.citizen import (
 )
 from services.spatial_enrichment import enrich_anomaly_location
 from spatial_vision import (
-    HomographyAreaEstimator,
     TrackDeduplicator,
     apply_spatial_priority_boost,
     check_image_quality_gate,
     compute_roi_sharpness,
-    severity_from_area_cm2,
+    severity_from_coverage,
     snap_to_road_network,
 )
 
@@ -58,10 +57,7 @@ def _persist_track_cluster(device_id: str, cluster: dict[str, Any]) -> dict[str,
     )
     stored_img = _store_evidence_image_r2(sanitized, filename, quality=85)
 
-    base_severity = severity_from_area_cm2(
-        float(cluster["area_cm2"]),
-        float(cluster["coverage_pct"]),
-    )
+    base_severity = severity_from_coverage(float(cluster["coverage_pct"]))
     return _persist_anomaly(
         anomaly_type="Buraco no Pavimento",
         confidence=float(cluster["confidence"]),
@@ -76,7 +72,6 @@ def _persist_track_cluster(device_id: str, cluster: dict[str, Any]) -> dict[str,
             f"{cluster['frames_seen']} fotogramas analisados)."
         ),
         source="fleet_live_capture",
-        estimated_area_cm2=float(cluster["area_cm2"]),
         sharpness_score=float(cluster["sharpness"]),
         frames_tracked=int(cluster["frames_seen"]),
         asset_meta=stored_img.get("asset_meta"),
@@ -166,9 +161,8 @@ async def detect_stream_frame(
             x1, y1, x2, y2 = [float(v) for v in coords]
             bbox = {"x1": x1, "y1": y1, "x2": x2, "y2": y2}
             area_pct = ((x2 - x1) * (y2 - y1) / frame_area) * 100.0
-            area_cm2 = 0.0
             sharpness = compute_roi_sharpness(frame_bgr, bbox)
-            base_severity = severity_from_area_cm2(0.0, area_pct)
+            base_severity = severity_from_coverage(area_pct)
             boost_info = apply_spatial_priority_boost(
                 base_severity, snapped_lat, snapped_lng, cur=None
             )
@@ -180,7 +174,6 @@ async def detect_stream_frame(
                     bbox=bbox,
                     confidence=conf,
                     area_pct=area_pct,
-                    area_cm2=area_cm2,
                     lat=snapped_lat,
                     lng=snapped_lng,
                     timestamp_s=now_s,
@@ -197,7 +190,6 @@ async def detect_stream_frame(
                     "proximity_boost": boost_info["proximity_boost"],
                     "nearby_poi": boost_info["nearby_poi"],
                     "area_pct": round(area_pct, 3),
-                    "estimated_area_cm2": area_cm2,
                     "sharpness_score": sharpness,
                     "bbox": {
                         "x1": x1,
@@ -225,7 +217,6 @@ async def detect_stream_frame(
                 "track_id": int(cluster["track_id"]),
                 "anomaly_id": saved["anomaly_id"],
                 "frames_tracked": int(cluster["frames_seen"]),
-                "estimated_area_cm2": float(cluster["area_cm2"]),
                 "sharpness_score": float(cluster["sharpness"]),
                 "severity": saved.get("severity"),
                 "proximity_boost": bool(saved.get("proximity_boost", False)),
@@ -262,7 +253,6 @@ async def flush_stream_tracks(
                 "track_id": int(cluster["track_id"]),
                 "anomaly_id": saved["anomaly_id"],
                 "frames_tracked": int(cluster["frames_seen"]),
-                "estimated_area_cm2": float(cluster["area_cm2"]),
                 "sharpness_score": float(cluster["sharpness"]),
                 "severity": saved.get("severity"),
                 "proximity_boost": bool(saved.get("proximity_boost", False)),

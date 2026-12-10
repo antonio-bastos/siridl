@@ -17,7 +17,7 @@ import {
   useMapEvents,
 } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
-import { Globe, Layers, LocateFixed, Minus, Plus, Route, ShieldAlert } from "lucide-react";
+import { Globe, Layers, LocateFixed, Maximize2, Minimize2, Minus, Plus, Route, ShieldAlert } from "lucide-react";
 import { MvtTileLayer } from "@/components/map/mvt-tile-layer";
 import { LOULE_PARISH_POLYGONS } from "@/models/loule-parishes-geojson";
 import { cn } from "@/lib/utils";
@@ -89,6 +89,8 @@ export interface AnomalyMapProps {
   routes?: MapPatrolRoute[];
   selectedRouteCode?: string | null;
   onSelectRoute?: (routeCode: string) => void;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
   children?: React.ReactNode;
 }
 
@@ -392,9 +394,8 @@ const AnomalyPinLayer: React.FC<{
           place: row ? `${row.locality || row.city} · ${row.road_class}` : undefined,
           coverage: formatAreaPct(point.area_pct),
           specs: [
-            `${groupedNumber(point.cavity_area_cm2)} cm²`,
-            `${point.depth_cm.toFixed(1)} cm prof.`,
-            `${(point.confidence * 100).toFixed(0)}% YOLO`,
+            `${(point.confidence * 100).toFixed(0)}% Confiança`,
+            `${point.patrol_passes} ${point.patrol_passes === 1 ? "passagem" : "passagens"}`,
           ],
           detections: row?.detections,
           imageWidth: row?.image_width,
@@ -456,7 +457,9 @@ const MapControlsOverlay: React.FC<{
   onBasemapChange: (next: Basemap) => void;
   selection: SectorSelection | null;
   cover?: MapCover;
-}> = ({ basemap, onBasemapChange, selection, cover }) => {
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
+}> = ({ basemap, onBasemapChange, selection, cover, isFullscreen, onToggleFullscreen }) => {
   const map = useMap();
 
   const fitMunicipalBounds = () => {
@@ -531,6 +534,21 @@ const MapControlsOverlay: React.FC<{
         >
           <LocateFixed className="size-3.5" />
         </button>
+        {onToggleFullscreen && (
+          <>
+            <div className="mx-0.5 h-4 w-px bg-border" />
+            <button
+              type="button"
+              aria-label={isFullscreen ? "Sair do ecrã inteiro" : "Ecrã inteiro"}
+              aria-pressed={Boolean(isFullscreen)}
+              title={isFullscreen ? "Sair do ecrã inteiro  Esc" : "Ecrã inteiro  F"}
+              onClick={onToggleFullscreen}
+              className="flex size-7 cursor-pointer items-center justify-center rounded-lg text-foreground transition-colors hover:bg-muted"
+            >
+              {isFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
@@ -570,6 +588,8 @@ export const AnomalyMapInner: React.FC<AnomalyMapProps> = ({
   routes = [],
   selectedRouteCode,
   onSelectRoute,
+  isFullscreen,
+  onToggleFullscreen,
   children,
 }) => {
   const [basemap, setBasemap] = React.useState<Basemap>("map");
@@ -807,6 +827,8 @@ export const AnomalyMapInner: React.FC<AnomalyMapProps> = ({
           onBasemapChange={handleBasemapChange}
           selection={selection}
           cover={cover}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={onToggleFullscreen}
         />
       </MapContainer>
 

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
+  ArrowLeft,
   Camera,
   ChevronDown,
   Gauge,
@@ -47,7 +48,6 @@ interface StreamDetection {
   base_severity?: "Baixa" | "Média" | "Crítica";
   proximity_boost?: boolean;
   area_pct: number;
-  estimated_area_cm2?: number;
   sharpness_score?: number;
   bbox: {
     norm_x1: number;
@@ -163,6 +163,15 @@ export default function CapturaAoVivoPage() {
   const [isAuditing, setIsAuditing] = useState(false);
   const [ignoreSpeedPause, setIgnoreSpeedPause] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
+
+  useEffect(() => {
+    if (!optionsOpen) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOptionsOpen(false);
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [optionsOpen]);
   const ignoreSpeedPauseRef = useRef(false);
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -762,7 +771,7 @@ export default function CapturaAoVivoPage() {
                   Abrir em HTTPS
                 </button>
               )}
-            <label className="cursor-pointer rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500">
+            <label className="cursor-pointer rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
               Capturar Foto (Câmara Nativa)
               <input
                 type="file"
@@ -809,6 +818,13 @@ export default function CapturaAoVivoPage() {
             >
               Tentar Novamente
             </button>
+            <Link
+              href="/map"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-5 py-2.5 text-sm font-semibold text-white hover:bg-white/20"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Voltar ao Mapa
+            </Link>
           </div>
         </div>
       )}
@@ -816,6 +832,17 @@ export default function CapturaAoVivoPage() {
       {/* TOP HUD BAR */}
       <header className="relative z-20 flex items-start justify-between gap-2 bg-gradient-to-b from-slate-950/90 via-slate-950/55 to-transparent px-3 pt-3 pb-6 sm:px-6 sm:pt-4 sm:pb-8">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
+          {/* Exit / Back to Map Pill */}
+          <Link
+            href="/map"
+            aria-label="Voltar ao mapa"
+            title="Sair da captura em direto"
+            className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/95 px-2.5 py-1 text-[11px] font-semibold text-foreground shadow-sm backdrop-blur-md transition-colors hover:bg-muted sm:px-3 sm:py-1.5 sm:text-xs"
+          >
+            <ArrowLeft className="h-3.5 w-3.5 text-primary" />
+            <span>Voltar</span>
+          </Link>
+
           {/* GPS Lock Pill */}
           <div className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/95 px-2.5 py-1 text-[11px] font-semibold text-foreground shadow-sm backdrop-blur-md sm:px-3 sm:py-1.5 sm:text-xs">
             <Satellite
@@ -887,7 +914,7 @@ export default function CapturaAoVivoPage() {
                     ? "border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-200"
                     : "border-border/70 bg-background/80 text-foreground hover:bg-muted/60"
                 }`}
-                title="Botão temporário para testar deteção parado ou a baixa velocidade"
+                title="Permitir captura mesmo quando o veículo está parado ou a baixa velocidade"
               >
                 <span>Ignorar Pausa (&lt;3 km/h)</span>
                 <span
@@ -897,7 +924,7 @@ export default function CapturaAoVivoPage() {
                       : "bg-muted text-muted-foreground"
                   }`}
                 >
-                  {ignoreSpeedPause ? "ATIVO" : "OFF"}
+                  {ignoreSpeedPause ? "ATIVO" : "DESLIGADO"}
                 </span>
               </button>
 
@@ -962,10 +989,10 @@ export default function CapturaAoVivoPage() {
           type="button"
           onClick={() => void toggleAudit()}
           disabled={!cameraReady && !isAuditing}
-          className={`inline-flex w-full items-center justify-center gap-2.5 rounded-2xl px-6 py-3.5 text-base font-bold text-white shadow-xl transition-all active:scale-[0.98] disabled:opacity-50 sm:w-auto sm:min-w-[220px] sm:px-7 sm:py-4 ${
+          className={`inline-flex w-full items-center justify-center gap-2.5 rounded-2xl px-6 py-3.5 text-base font-bold shadow-xl transition-all active:scale-[0.98] disabled:opacity-50 sm:w-auto sm:min-w-[220px] sm:px-7 sm:py-4 ${
             isAuditing
-              ? "bg-rose-600 hover:bg-rose-500"
-              : "bg-emerald-500 hover:bg-emerald-400"
+              ? "bg-rose-600 text-white hover:bg-rose-500"
+              : "bg-primary text-primary-foreground hover:bg-primary/90"
           }`}
         >
           {isAuditing ? (
@@ -985,7 +1012,7 @@ export default function CapturaAoVivoPage() {
           {lastSavedRouteCode && !isAuditing && (
             <Link
               href={`/map?route=${encodeURIComponent(lastSavedRouteCode)}`}
-              className="inline-flex items-center gap-2 rounded-xl border border-emerald-400 bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-md transition-colors hover:bg-emerald-500 sm:rounded-2xl sm:px-4 sm:py-3 sm:text-sm"
+              className="inline-flex items-center gap-2 rounded-xl border border-primary/40 bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground shadow-md transition-colors hover:bg-primary/90 sm:rounded-2xl sm:px-4 sm:py-3 sm:text-sm"
             >
               <span>Ver Rota no Mapa</span>
             </Link>

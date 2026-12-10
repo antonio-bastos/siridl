@@ -2,8 +2,7 @@
 
 Implements:
 1. Multi-object track deduplication selecting the largest & sharpest keyframe.
-2. Calibrated Bird's-Eye View (BEV) homography estimation of pothole area (cm^2).
-3. 100 m spatial buffer priority boost near schools, hospitals, roundabouts, and crosswalks.
+2. 100 m spatial buffer priority boost near schools, hospitals, roundabouts, and crosswalks.
 """
 
 from __future__ import annotations
@@ -288,7 +287,6 @@ class TrackDeduplicator:
         bbox: dict[str, float],
         confidence: float,
         area_pct: float,
-        area_cm2: float,
         lat: float,
         lng: float,
         timestamp_s: float,
@@ -303,7 +301,6 @@ class TrackDeduplicator:
                     "track_id": int(track_id),
                     "confidence": float(confidence),
                     "coverage_pct": float(area_pct),
-                    "area_cm2": float(area_cm2),
                     "sharpness": float(sharpness),
                     "quality_score": float(quality_score),
                     "lat": float(lat),
@@ -331,7 +328,6 @@ class TrackDeduplicator:
                     {
                         "confidence": float(confidence),
                         "coverage_pct": float(area_pct),
-                        "area_cm2": float(area_cm2),
                         "sharpness": float(sharpness),
                         "quality_score": float(quality_score),
                         "lat": float(lat),
@@ -378,92 +374,11 @@ class TrackDeduplicator:
         return items
 
 
-class HomographyAreaEstimator:
-    """Bird's-Eye View (IPM) homography area estimator in cm^2 for dash-mounted 1x cameras."""
-
-    # Normalized trapezoid on the image plane (calibrated for ~1.25 m height, ~18 deg pitch)
-    SRC_NORM = np.array(
-        [
-            [0.36, 0.52],  # Far-left lane boundary
-            [0.64, 0.52],  # Far-right lane boundary
-            [0.92, 0.96],  # Near-right lane boundary
-            [0.08, 0.96],  # Near-left lane boundary
-        ],
-        dtype=np.float32,
-    )
-
-    # Destination Bird's-Eye View rectangle in centimeters (3.5m lane width x 6.0m ahead)
-    DST_CM = np.array(
-        [
-            [0.0, 0.0],
-            [350.0, 0.0],
-            [350.0, 600.0],
-            [0.0, 600.0],
-        ],
-        dtype=np.float32,
-    )
-
-    FORESHORTENING_FACTOR = 0.38
-
-    @classmethod
-    def get_homography_matrix(cls, frame_width: int, frame_height: int) -> np.ndarray:
-        safe_w = max(1.0, float(frame_width))
-        safe_h = max(1.0, float(frame_height))
-        src_pts = cls.SRC_NORM * np.array([safe_w, safe_h], dtype=np.float32)
-        return cv2.getPerspectiveTransform(src_pts.astype(np.float32), cls.DST_CM)
-
-    @classmethod
-    def estimate_bbox_area_cm2(
-        cls,
-        bbox: dict[str, float],
-        frame_width: int,
-        frame_height: int,
-        coverage_pct: float = 0.0,
-    ) -> float:
-        safe_w = max(1.0, float(frame_width))
-        safe_h = max(1.0, float(frame_height))
-
-        x1 = max(0.0, min(safe_w, float(bbox.get("x1", 0.0))))
-        x2 = max(0.0, min(safe_w, float(bbox.get("x2", 0.0))))
-        # Clamp Y into the ground-plane road band [0.45*H, 0.98*H] to avoid horizon blowups
-        y_min_band = 0.45 * safe_h
-        y_max_band = 0.98 * safe_h
-        y1_raw = float(bbox.get("y1", 0.0))
-        y2_raw = float(bbox.get("y2", 0.0))
-
-        y1 = max(y_min_band, min(y_max_band, y1_raw))
-        y2 = max(y_min_band, min(y_max_band, y2_raw))
-
-        # Preserve minimal height in road-plane projection if full box was near horizon
-        if y2 <= y1:
-            box_h = max(4.0, y2_raw - y1_raw)
-            y2 = min(safe_h, y1 + max(4.0, box_h * 0.5))
-
-        if x2 <= x1:
-            return round(max(25.0, float(coverage_pct) * 280.0), 1)
-
-        H = cls.get_homography_matrix(frame_width, frame_height)
-        corners = np.array(
-            [
-                [[x1, y1]],
-                [[x2, y1]],
-                [[x2, y2]],
-                [[x1, y2]],
-            ],
-            dtype=np.float32,
-        )
-        projected = cv2.perspectiveTransform(corners, H).reshape(-1, 2)
-        poly_area_cm2 = float(cv2.contourArea(projected.astype(np.float32)))
-        estimated = poly_area_cm2 * cls.FORESHORTENING_FACTOR
-        clamped = max(25.0, min(25000.0, estimated))
-        return round(clamped, 1)
-
-
-def severity_from_area_cm2(area_cm2: float, coverage_pct: float = 0.0) -> str:
-    """Classify structural severity primarily from homography cm^2 with coverage fallback."""
-    if area_cm2 >= 1500.0 or coverage_pct >= 6.0:
+def severity_from_coverage(coverage_pct: float = 0.0) -> str:
+    """Classify structural severity from bounding box image coverage percentage."""
+    if coverage_pct >= 6.0:
         return "Crítica"
-    if area_cm2 >= 450.0 or coverage_pct >= 1.8:
+    if coverage_pct >= 1.8:
         return "Média"
     return "Baixa"
 

@@ -247,7 +247,7 @@ def migrate_application_records(conn: Any, seed_data: dict[str, Any], asset_ids:
                 """
                 INSERT INTO public.road_anomalies (
                     anomaly_code, anomaly_type, title, confidence, coverage_pct,
-                    estimated_area_cm2, sharpness_score, base_severity, severity,
+                    sharpness_score, base_severity, severity,
                     proximity_boost, nearby_poi_name, nearby_poi_type, nearby_poi_distance_m,
                     source, review_status, repair_status, description,
                     street_name, parish, road_class, roadnumber, categoria, gestao, n_vias, sla_exempt,
@@ -255,7 +255,7 @@ def migrate_application_records(conn: Any, seed_data: dict[str, Any], asset_ids:
                     bbox, lat, lng, geom, created_at
                 ) VALUES (
                     %(anomaly_code)s, %(anomaly_type)s, %(title)s, %(confidence)s, %(coverage_pct)s,
-                    %(estimated_area_cm2)s, %(sharpness_score)s, %(base_severity)s, %(severity)s,
+                    %(sharpness_score)s, %(base_severity)s, %(severity)s,
                     %(proximity_boost)s, %(nearby_poi_name)s, %(nearby_poi_type)s, %(nearby_poi_distance_m)s,
                     'municipal_audit', 'approved', %(repair_status)s, %(description)s,
                     %(street_name)s, %(parish)s, %(road_class)s, %(roadnumber)s, %(categoria)s, %(gestao)s, %(n_vias)s, %(sla_exempt)s,
@@ -272,7 +272,6 @@ def migrate_application_records(conn: Any, seed_data: dict[str, Any], asset_ids:
                     "title": f"{item['tipo']} · {item['rua']}",
                     "confidence": float(item.get("confianca", 0.9)),
                     "coverage_pct": float(item.get("coberturaPct", 1.5)),
-                    "estimated_area_cm2": float(item.get("areaEstimadaCm2", 1200)),
                     "sharpness_score": float(item.get("nitidezScore") or 180.0),
                     "base_severity": (item.get("proximidadeSensivel") or {}).get("gravidadeBase") or grav,
                     "severity": grav,
@@ -323,13 +322,13 @@ def migrate_application_records(conn: Any, seed_data: dict[str, Any], asset_ids:
                 """
                 INSERT INTO public.road_anomalies (
                     anomaly_code, anomaly_type, title, confidence, coverage_pct,
-                    estimated_area_cm2, severity, source, review_status, repair_status,
+                    severity, source, review_status, repair_status,
                     street_name, parish, road_class, roadnumber, categoria, gestao, n_vias, sla_exempt,
                     patrol_unit, patrol_kind, times_detected, primary_asset_id, image_key, image_url,
                     bbox, lat, lng, geom, created_at
                 ) VALUES (
                     %(anomaly_code)s, %(anomaly_type)s, %(title)s, %(confidence)s, %(coverage_pct)s,
-                    %(estimated_area_cm2)s, %(severity)s, %(source)s, 'approved', %(repair_status)s,
+                    %(severity)s, %(source)s, 'approved', %(repair_status)s,
                     %(street_name)s, %(parish)s, %(road_class)s, %(roadnumber)s, %(categoria)s, %(gestao)s, %(n_vias)s, %(sla_exempt)s,
                     %(patrol_unit)s, %(patrol_kind)s, %(times_detected)s, %(primary_asset_id)s::uuid, 'assets/reference.jpg', '/api/media/assets/reference.jpg',
                     %(bbox)s::jsonb, %(lat)s, %(lng)s, ST_SetSRID(ST_MakePoint(%(lng)s, %(lat)s), 4326)::geography,
@@ -344,7 +343,6 @@ def migrate_application_records(conn: Any, seed_data: dict[str, Any], asset_ids:
                     "title": item.get("title") or item["street"],
                     "confidence": float(item.get("confidence", 0.9)),
                     "coverage_pct": area_pct,
-                    "estimated_area_cm2": float(item.get("cavity_area_cm2", 1000)),
                     "severity": grav,
                     "source": item.get("source", "yolov11"),
                     "repair_status": status_map.get(item.get("repair_status", "pending"), "Pendente"),

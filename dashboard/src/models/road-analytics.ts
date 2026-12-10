@@ -11,7 +11,6 @@ export interface RoadSummary {
   inProgressCount: number;
   repairedCount: number;
   criticalCount: number;
-  avgDepthCm: number;
   avgAreaPct: number;
   centroid: [number, number];
   rows: AssessedAnomaly[];
@@ -91,7 +90,6 @@ export const groupIssuesByRoad = (rows: readonly AssessedAnomaly[]): RoadSummary
     const inProgressCount = entry.rows.filter((r) => r.repair_status === "in_progress").length;
     const repairedCount = entry.rows.filter((r) => r.repair_status === "repaired").length;
     const criticalCount = entry.rows.filter((r) => r.severity === "critical" || r.area_pct >= 2.2).length;
-    const avgDepthCm = entry.rows.reduce((sum, r) => sum + r.depth_cm, 0) / count;
     const avgAreaPct = entry.rows.reduce((sum, r) => sum + r.area_pct, 0) / count;
     const lat = entry.rows.reduce((sum, r) => sum + r.latitude, 0) / count;
     const lng = entry.rows.reduce((sum, r) => sum + r.longitude, 0) / count;
@@ -107,7 +105,6 @@ export const groupIssuesByRoad = (rows: readonly AssessedAnomaly[]): RoadSummary
       inProgressCount,
       repairedCount,
       criticalCount,
-      avgDepthCm,
       avgAreaPct,
       centroid: [lat, lng],
       rows: [...entry.rows].sort((a, b) => b.area_pct - a.area_pct),

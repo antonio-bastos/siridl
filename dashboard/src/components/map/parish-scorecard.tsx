@@ -83,8 +83,9 @@ export const ParishScorecard: React.FC<ParishScorecardProps> = ({
     <div className="pointer-events-auto w-full max-w-72 rounded-2xl border border-border/80 bg-card/95 shadow-lg backdrop-blur-md sm:w-72">
       <button
         type="button"
+        aria-expanded={!collapsed}
         onClick={() => setCollapsed((prev) => !prev)}
-        className="flex w-full cursor-pointer items-center justify-between px-3.5 py-2.5 text-left"
+        className="flex w-full cursor-pointer items-center justify-between rounded-2xl px-3.5 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
       >
         <div className="flex items-center gap-2">
           <MapPin className="size-3.5 text-primary" />
@@ -103,7 +104,7 @@ export const ParishScorecard: React.FC<ParishScorecardProps> = ({
       </button>
 
       {!collapsed && (
-        <div className="max-h-56 space-y-1.5 overflow-y-auto border-t border-border/60 px-3 py-2.5">
+        <div className="max-h-[42vh] space-y-1.5 overflow-y-auto border-t border-border/60 px-3 py-2.5 sm:max-h-56">
           {stats.length === 0 ? (
             <p className="text-[11px] text-muted-foreground">
               Sem registos para o filtro atual.

@@ -120,7 +120,7 @@ export const AnomalyFiltersDialog: React.FC<AnomalyFiltersDialogProps> = ({
             Filtros de Telemetria Viária
           </h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Filtre quais as deteções YOLOv11 incluídas neste setor. Deixe tudo desmarcado para incluir todas as anomalias.
+            Filtre quais as deteções incluídas neste setor. Deixe tudo desmarcado para incluir todas as anomalias.
           </p>
         </div>
         <div className="flex items-center gap-1">
@@ -304,44 +304,25 @@ export const AnomalyFiltersDialog: React.FC<AnomalyFiltersDialogProps> = ({
           </div>
         </section>
 
-        {/* YOLOv11 Confidence & Cavity Size Ranges */}
-        <div className="grid grid-cols-2 gap-3">
-          <section className="flex flex-col gap-1.5">
-            <Label className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-              Confiança mín. YOLOv11 (%)
-            </Label>
-            <Input
-              type="text"
-              inputMode="numeric"
-              min={50}
-              max={99}
-              placeholder="ex. 85"
-              value={draft.confidenceMin ?? ""}
-              onChange={(e) => {
-                const v = Number(e.target.value.trim().replace(/[\s,_%]/g, ""));
-                set("confidenceMin", Number.isFinite(v) && v > 0 ? v : undefined);
-              }}
-              className="h-8 text-xs tabular-nums"
-            />
-          </section>
-          <section className="flex flex-col gap-1.5">
-            <Label className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-              Área mín. da cavidade (cm²)
-            </Label>
-            <Input
-              type="text"
-              inputMode="numeric"
-              step={100}
-              placeholder="ex. 1000"
-              value={draft.areaMin ?? ""}
-              onChange={(e) => {
-                const v = Number(e.target.value.trim().replace(/[\s,_%]/g, ""));
-                set("areaMin", Number.isFinite(v) && v > 0 ? v : undefined);
-              }}
-              className="h-8 text-xs tabular-nums"
-            />
-          </section>
-        </div>
+        {/* YOLOv11 Confidence Range */}
+        <section className="flex flex-col gap-1.5">
+          <Label className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+            Confiança mín. (%)
+          </Label>
+          <Input
+            type="text"
+            inputMode="numeric"
+            min={50}
+            max={99}
+            placeholder="ex. 85"
+            value={draft.confidenceMin ?? ""}
+            onChange={(e) => {
+              const v = Number(e.target.value.trim().replace(/[\s,_%]/g, ""));
+              set("confidenceMin", Number.isFinite(v) && v > 0 ? v : undefined);
+            }}
+            className="h-8 text-xs tabular-nums"
+          />
+        </section>
 
         {/* Multi-pass verification & Patrol unit */}
         <section className="flex flex-col gap-2">

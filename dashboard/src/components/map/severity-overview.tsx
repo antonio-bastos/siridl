@@ -357,7 +357,14 @@ const RepairTurnaround: React.FC<{ resolvedBySeverity: Record<SeverityBand, Reso
                   <span className="text-xs text-muted-foreground">—</span>
                 )}
               </div>
-              <p className="mt-0.5 text-[10px] text-muted-foreground tabular-nums">
+              <p
+                className="mt-0.5 text-[10px] text-muted-foreground tabular-nums"
+                title={
+                  count === 0
+                    ? "Sem reparações concluídas nos últimos 30 dias nesta faixa"
+                    : `Tempo mediano de resolução com base em ${count} reparações nos últimos 30 dias`
+                }
+              >
                 {count === 0 ? "sem registos" : `mediana · ${count} repar.`}
               </p>
             </div>
@@ -501,7 +508,10 @@ export const SeverityOverview: React.FC<SeverityOverviewProps> = ({
         <>
           {/* Headline Severity Figure */}
           <motion.div {...rise(0)}>
-            <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+            <p
+              className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
+              title="Percentagem mediana da imagem ocupada pelas anomalias detetadas no setor."
+            >
               Mediana municipal de gravidade
             </p>
             <div className="mt-0.5 flex items-baseline gap-2">

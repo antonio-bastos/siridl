@@ -109,8 +109,6 @@ CREATE TABLE IF NOT EXISTS public.road_anomalies (
     title TEXT,
     confidence DOUBLE PRECISION NOT NULL DEFAULT 1.0 CHECK (confidence >= 0.0 AND confidence <= 1.0),
     coverage_pct DOUBLE PRECISION NOT NULL DEFAULT 0.0 CHECK (coverage_pct >= 0.0),
-    estimated_area_cm2 DOUBLE PRECISION NOT NULL DEFAULT 0.0 CHECK (estimated_area_cm2 >= 0.0),
-    profundidade_cm DOUBLE PRECISION CHECK (profundidade_cm IS NULL OR profundidade_cm >= 0.0),
     sharpness_score DOUBLE PRECISION NOT NULL DEFAULT 0.0,
     base_severity TEXT CHECK (base_severity IS NULL OR base_severity IN ('Baixa', 'Média', 'Crítica')),
     severity TEXT NOT NULL DEFAULT 'Média' CHECK (severity IN ('Baixa', 'Média', 'Crítica')),
