@@ -402,7 +402,7 @@ const AnomalyPinLayer: React.FC<{
           imageHeight: row?.image_height,
           confidence: point.confidence,
           action: {
-            label: "Abrir telemetria completa",
+            label: "Inspecionar",
             onClick: () => onOpenAnomaly(point.id),
           },
         };
